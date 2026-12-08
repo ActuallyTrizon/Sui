@@ -73,5 +73,22 @@ applied as a final overlay on the dark scheme so it composes with either path.
   alignment, RNNoise frame size == 480, Speex AEC+AGC processing a frame, Opus encoding one
   10 ms frame at 32 kbps → all passed.
 
-**Not verified:** Compose UI, Kotlin compilation, resource linking, Android LTO/NDK build for
-arm64-v8a, Shizuku runtime behaviour on a device.
+**Shipped CMakeLists host build** — the actual `app/src/main/cpp/CMakeLists.txt` (not just the
+harness) configured and produced `libsui_dsp.a` with no warnings from Sui code. The only build
+warnings come from RNNoise's intentional null-dereference assert idiom, upstream of us.
+
+**JNI syntax check** — `sui_jni.cpp` compiled against a JNI header stub with `-Wall -Wextra`: the
+registration table, casts and signatures are syntactically sound and match the Kotlin
+`external` declarations (static, registered by name from `JNI_OnLoad`).
+
+**Static checks** — a script verified: version catalog parses as TOML; every XML resource and
+the manifest are well-formed; all 82 string resources referenced from Kotlin/XML exist; every
+`@string`/`@color`/`@drawable`/`@mipmap` reference resolves; format-argument counts match the
+placeholder counts; each Kotlin `package` matches its directory; braces balance in all 24 Kotlin
+files; and every `com.sui.recorder.*` import resolves to a declared symbol. Gradle wrapper JAR
+validated as a complete zip.
+
+**Not verified:** Compose UI rendering, Kotlin compilation, AAPT resource linking, the
+`assembleDebug` gate itself, arm64-v8a NDK compilation, and Shizuku runtime behaviour on a
+device. The Gradle and Compose layers are written against stable, long-lived APIs but have not
+been compiled in this sandbox — treat the first CI run as the real gate.
