@@ -1,0 +1,386 @@
+package com.sui.recorder.feature.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sui.recorder.R
+import com.sui.recorder.core.model.AccentPreset
+import com.sui.recorder.core.model.AppSettings
+import com.sui.recorder.core.model.DspSettings
+import com.sui.recorder.core.model.EncodingSettings
+import com.sui.recorder.core.model.InputSource
+import com.sui.recorder.core.model.OpusApplication
+import com.sui.recorder.core.model.OutputFormat
+import com.sui.recorder.core.model.VisualizerStyle
+import com.sui.recorder.core.mode.PrivilegeState
+import com.sui.recorder.core.util.NamingTemplate
+import com.sui.recorder.core.util.openShizukuStore
+import com.sui.recorder.di.AppContainer
+import com.sui.recorder.ui.components.ChoiceChips
+import com.sui.recorder.ui.components.ModePill
+import com.sui.recorder.ui.components.PrivilegeStatusRows
+import com.sui.recorder.ui.components.SectionCard
+import com.sui.recorder.ui.components.SettingSlider
+import com.sui.recorder.ui.components.SettingSwitch
+import com.sui.recorder.ui.theme.swatchColor
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+@Composable
+fun SettingsScreen(
+    container: AppContainer,
+    modifier: Modifier = Modifier,
+) {
+    val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container))
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val privilege by viewModel.privilege.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.settings_title),
+            style = MaterialTheme.typography.headlineMedium,
+        )
+
+        PrivilegeSection(
+            state = privilege,
+            onGrant = viewModel::requestShizukuPermission,
+            onGetShizuku = { openShizukuStore(context) },
+        )
+        AppearanceSection(settings = settings, viewModel = viewModel)
+        VisualizerSection(settings = settings, viewModel = viewModel)
+        NamingSection(settings = settings, viewModel = viewModel)
+        DspSection(settings = settings, viewModel = viewModel)
+        EncodingSection(settings = settings, viewModel = viewModel)
+        InputSection(
+            settings = settings,
+            viewModel = viewModel,
+            elevated = privilege.isElevated,
+        )
+
+        Text(
+            text = stringResource(R.string.phase_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 24.dp, bottom = 24.dp),
+        )
+    }
+}
+
+@Composable
+private fun PrivilegeSection(
+    state: PrivilegeState,
+    onGrant: () -> Unit,
+    onGetShizuku: () -> Unit,
+) {
+    SectionCard(title = stringResource(R.string.settings_section_mode)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ModePill(state = state, onClick = {})
+            Text(
+                text = stringResource(
+                    if (state.isElevated) R.string.mode_dialog_shizuku_title
+                    else R.string.mode_dialog_base_title,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        PrivilegeStatusRows(state = state)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!state.shizuku.permissionGranted) {
+                Button(onClick = onGrant, enabled = state.shizuku.binderAlive) {
+                    Text(stringResource(R.string.mode_grant))
+                }
+            }
+            if (!state.shizuku.installed) {
+                TextButton(onClick = onGetShizuku) {
+                    Text(stringResource(R.string.mode_get_shizuku))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSection(settings: AppSettings, viewModel: SettingsViewModel) {
+    SectionCard(title = stringResource(R.string.settings_section_appearance)) {
+        SettingSwitch(
+            title = stringResource(R.string.settings_dynamic_color),
+            description = stringResource(R.string.settings_dynamic_color_desc),
+            checked = settings.theme.dynamicColor,
+            onCheckedChange = viewModel::setDynamicColor,
+        )
+        SettingSwitch(
+            title = stringResource(R.string.settings_amoled),
+            description = stringResource(R.string.settings_amoled_desc),
+            checked = settings.theme.amoled,
+            onCheckedChange = viewModel::setAmoled,
+        )
+        Text(
+            text = stringResource(R.string.settings_accent),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.alpha(if (settings.theme.dynamicColor) DISABLED_ALPHA else 1f),
+        ) {
+            AccentPreset.entries.forEach { preset ->
+                AccentSwatch(
+                    preset = preset,
+                    selected = settings.theme.accent == preset,
+                    onClick = { viewModel.setAccent(preset) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccentSwatch(preset: AccentPreset, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(preset.swatchColor())
+            .border(
+                width = if (selected) 3.dp else 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = stringResource(R.string.cd_accent_swatch),
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VisualizerSection(settings: AppSettings, viewModel: SettingsViewModel) {
+    SectionCard(title = stringResource(R.string.settings_section_visualizer)) {
+        val options = listOf(
+            VisualizerStyle.Bars to stringResource(R.string.visualizer_bars),
+            VisualizerStyle.Line to stringResource(R.string.visualizer_line),
+            VisualizerStyle.Mirror to stringResource(R.string.visualizer_mirror),
+            VisualizerStyle.Minimal to stringResource(R.string.visualizer_minimal),
+        )
+        ChoiceChips(
+            options = options,
+            selected = settings.visualizer,
+            onSelected = viewModel::setVisualizer,
+        )
+    }
+}
+
+@Composable
+private fun NamingSection(settings: AppSettings, viewModel: SettingsViewModel) {
+    var template by remember(settings.namingTemplate) { mutableStateOf(settings.namingTemplate) }
+
+    // Debounced write: the text field stays responsive without a DataStore
+    // transaction per keystroke.
+    LaunchedEffect(template) {
+        delay(NAMING_DEBOUNCE_MS)
+        if (template != settings.namingTemplate) viewModel.setNamingTemplate(template)
+    }
+
+    SectionCard(title = stringResource(R.string.settings_section_naming)) {
+        Text(
+            text = stringResource(R.string.settings_naming_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = template,
+            onValueChange = { template = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(stringResource(R.string.settings_naming_template)) },
+            shape = MaterialTheme.shapes.medium,
+        )
+        Text(
+            text = stringResource(R.string.settings_naming_preview, NamingTemplate.format(template)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun DspSection(settings: AppSettings, viewModel: SettingsViewModel) {
+    SectionCard(title = stringResource(R.string.settings_section_dsp)) {
+        SettingSlider(
+            title = stringResource(R.string.settings_vad_threshold),
+            description = stringResource(R.string.settings_vad_threshold_desc),
+            value = settings.dsp.vadThreshold,
+            valueRange = 0f..1f,
+            formatValue = { "%.2f".format(it) },
+            steps = 9,
+            onValueChangeFinished = viewModel::setVadThreshold,
+        )
+        SettingSlider(
+            title = stringResource(R.string.settings_aec_tail),
+            description = stringResource(R.string.settings_aec_tail_desc),
+            value = settings.dsp.aecTailMs.toFloat(),
+            valueRange = DspSettings.AEC_TAIL_MIN.toFloat()..DspSettings.AEC_TAIL_MAX.toFloat(),
+            formatValue = { "${it.roundToInt()} ms" },
+            steps = AEC_TAIL_STEPS,
+            onValueChangeFinished = { viewModel.setAecTailMs(it.roundToInt()) },
+        )
+        SettingSlider(
+            title = stringResource(R.string.settings_agc_target),
+            description = stringResource(R.string.settings_agc_target_desc),
+            value = settings.dsp.agcTargetDb,
+            valueRange = -40f..0f,
+            formatValue = { "${it.roundToInt()} dB" },
+            steps = 7,
+            onValueChangeFinished = viewModel::setAgcTargetDb,
+        )
+        SettingSlider(
+            title = stringResource(R.string.settings_ns_strength),
+            description = stringResource(R.string.settings_ns_strength_desc),
+            value = settings.dsp.noiseSuppression,
+            valueRange = 0f..1f,
+            formatValue = { "${(it * 100).roundToInt()}%" },
+            steps = 9,
+            onValueChangeFinished = viewModel::setNoiseSuppression,
+        )
+    }
+}
+
+@Composable
+private fun EncodingSection(settings: AppSettings, viewModel: SettingsViewModel) {
+    val context = LocalContext.current
+    SectionCard(title = stringResource(R.string.settings_section_encoding)) {
+        Text(
+            text = stringResource(R.string.settings_format),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        ChoiceChips(
+            options = listOf(
+                OutputFormat.Opus to stringResource(R.string.format_opus),
+                OutputFormat.Wav16 to stringResource(R.string.format_wav16),
+                OutputFormat.Wav24 to stringResource(R.string.format_wav24),
+            ),
+            selected = settings.encoding.format,
+            onSelected = viewModel::setFormat,
+        )
+
+        if (settings.encoding.format == OutputFormat.Opus) {
+            SettingSlider(
+                title = stringResource(R.string.settings_bitrate),
+                description = stringResource(R.string.settings_section_encoding),
+                value = settings.encoding.bitrateKbps.toFloat(),
+                valueRange = EncodingSettings.BITRATE_MIN.toFloat()..EncodingSettings.BITRATE_MAX.toFloat(),
+                formatValue = { value ->
+                    context.getString(R.string.settings_bitrate_value, value.roundToInt())
+                },
+                steps = BITRATE_STEPS,
+                onValueChangeFinished = { viewModel.setBitrateKbps(it.roundToInt()) },
+            )
+            Text(
+                text = stringResource(R.string.settings_opus_application),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            ChoiceChips(
+                options = listOf(
+                    OpusApplication.Voip to stringResource(R.string.settings_application_voip),
+                    OpusApplication.Audio to stringResource(R.string.settings_application_audio),
+                ),
+                selected = settings.encoding.application,
+                onSelected = viewModel::setOpusApplication,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InputSection(
+    settings: AppSettings,
+    viewModel: SettingsViewModel,
+    elevated: Boolean,
+) {
+    SectionCard(title = stringResource(R.string.settings_section_input)) {
+        val options = buildList {
+            add(InputSource.MicBottom to stringResource(R.string.input_mic_bottom))
+            add(InputSource.MicTop to stringResource(R.string.input_mic_top))
+            add(InputSource.Bluetooth to stringResource(R.string.input_bluetooth))
+            add(InputSource.WiredHeadset to stringResource(R.string.input_wired))
+            if (elevated) {
+                add(InputSource.SystemAudio to stringResource(R.string.input_system_audio))
+            }
+        }
+        ChoiceChips(
+            options = options,
+            selected = settings.input,
+            onSelected = viewModel::setInputSource,
+        )
+        if (!elevated) {
+            Text(
+                text = stringResource(R.string.input_system_audio_locked),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+    }
+}
+
+private const val DISABLED_ALPHA = 0.45f
+private const val NAMING_DEBOUNCE_MS = 350L
+private const val AEC_TAIL_STEPS = 23
+private const val BITRATE_STEPS = 13

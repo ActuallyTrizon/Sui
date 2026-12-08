@@ -1,0 +1,21 @@
+package com.sui.recorder.core.util
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+
+private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+private const val SHIZUKU_WEB_URL = "https://play.google.com/store/apps/details?id=$SHIZUKU_PACKAGE"
+
+/**
+ * Opens Shizuku's store listing, falling back to the web when no market app
+ * handles the market scheme (some de-Googled devices).
+ */
+fun openShizukuStore(context: Context) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$SHIZUKU_PACKAGE")))
+    } catch (_: ActivityNotFoundException) {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SHIZUKU_WEB_URL)))
+    }
+}
