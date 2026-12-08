@@ -1,0 +1,46 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+*.hprof
+
+# Android / AGP
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+output-metadata.json
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+.DS_Store
+
+# Kotlin
+.kotlin/
+
+# Native build artifacts
+obj/
+libs/
+*.o
+*.a
+*.so
+CMakeCache.txt
+CMakeFiles/
+cmake-build-*/
+compile_commands.json
+
+# Local dependency cache used while developing offline
+third_party_cache/
+app/src/main/cpp/third_party/
+
+# Logs & misc
+*.log
+*.swp
