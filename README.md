@@ -9,10 +9,10 @@ the knobs that stock apps hide: AEC tail length, AGC target, VAD threshold, Opus
 application mode, input routing, and a choice between plain **Base Mode** and elevated
 **Shizuku Mode**.
 
-> **Status: Phase 2 complete.** The theme engine, navigation, settings persistence and privilege
-> mode manager are live. The native recording engine — Oboe streams, the 480-sample DSP graph,
-> Opus encoding and an Ogg muxer — is implemented and verified on a host toolchain by end-to-end
-> decode tests. The foreground service, recorder UI and player arrive in Phases 3–4. See
+> **Status: Phase 3 complete.** Sui records: a microphone foreground service drives the native
+> engine, the recorder screen has working record / pause / resume / stop with a live level
+> visualizer, and the native DSP chain and Ogg/Opus writer are verified on a host toolchain by
+> end-to-end decode tests. The library and player arrive in Phase 4. See
 > [PROGRESS.md](PROGRESS.md).
 
 ## Features

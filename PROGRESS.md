@@ -30,7 +30,17 @@ Living status file. Updated after every completed task.
 - [x] JNI surface: start/stop/pause/resume, monitor toggle, live DSP config, level meter, stats
 - [x] Kotlin contract: `RecordingRequest`, `CapturePreset`, `RecordingStats`, typed wrappers
 - [x] Host harness: container round-trip, DSP chain, full pipeline proven by Opus decode
-- [ ] Phase 3 — foreground service, recorder UI, live visualizer
+## Phase 3 — Foreground service, recorder UI, live visualizer
+
+- [x] `RecordingForegroundService`: microphone FGS type, wake lock, state machine
+- [x] Notification with elapsed time and pause / resume / stop actions
+- [x] Process-wide `RecordingController` (StateFlow, no binder) so an activity
+      recreation cannot interrupt a take
+- [x] Destination resolution: naming template, format extension, collision suffix
+- [x] Recorder UI: record / pause / resume / stop, live timer, saved and failed states
+- [x] Runtime permissions: `RECORD_AUDIO` plus `POST_NOTIFICATIONS` on Android 13+
+- [x] Live visualizer fed by the native RMS meter at ~30 fps
+- [x] DSP toggles applied to the running graph without restarting the take
 - [ ] Phase 4 — player, offline post-processing, export/share
 
 ## Architecture notes
@@ -91,6 +101,24 @@ recording survive Shizuku dying mid-session.
 **Theming.** Dynamic color wins when available and enabled, otherwise an accent preset; AMOLED is
 applied as a final overlay on the dark scheme so it composes with either path.
 
+**Session ownership (Phase 3).** The foreground service owns the native session; the UI never
+calls start/stop on the engine directly. Commands are start-service intents, state flows back
+through a process-wide `RecordingController` holding a `StateFlow`. No binder is used because both
+sides live in the same process: an activity recreation, a tab switch or a configuration change
+therefore cannot interrupt a take, and there is no connection to leak. `START_NOT_STICKY` is
+deliberate — a recording process that was killed cannot be resumed without punching a hole in the
+file.
+
+**Level metering.** The native RMS/peak/VAD values are lock-free atomic reads. The UI polls
+amplitude every 33 ms and keeps a 42-slot history for the visualiser; each poll is one static JNI
+call returning a float, so nothing is allocated and no callback crosses the JVM on the audio path.
+The infinite phase animation is read inside the draw scope, so animation redraws the canvas
+instead of recomposing the card.
+
+**Pause semantics.** Pausing stops the DSP from writing, so paused spans are absent from the file
+rather than encoded as silence, and the timer excludes them. The AEC/AGC adaptive state is reset
+on resume because it was trained on discarded audio.
+
 ## Known issues / gaps
 
 - `./gradlew assembleDebug` has **not** been executed in the development sandbox (no JDK, no
@@ -104,13 +132,20 @@ applied as a final overlay on the dark scheme so it composes with either path.
 - AEC has no far-end signal unless monitoring is on, because Sui only knows what *it* plays. With
   monitoring off the reference is silence and the canceller passes audio through largely intact.
 - Pause drains and discards captured audio while keeping the file open; the resulting Opus stream
-  has a continuous timeline rather than a gap. Bookmark markers land in Phase 3.
+  has a continuous timeline rather than a gap. Bookmark markers are not implemented yet.
 - WAV recording writes from the DSP thread (24-bit stereo frames do not fit the Opus packet bound),
   so a stalled filesystem can delay audio there; Opus is unaffected.
 - Material 3 *Expressive* is currently expressed through the shape/type scale and motion of
   standard M3 components. `MaterialExpressiveTheme` is not used yet to avoid an unverifiable
   experimental API in a build that cannot be compiled here.
-- Recorder capture button is intentionally inert; `RecordingForegroundService` arrives in Phase 3.
+- Recordings are written to the app-specific external Music directory
+  (`Android/data/com.sui.recorder/files/Music/Sui`), not to the shared collection. MediaStore
+  publishing, indexing and deletion land with the library in Phase 4.
+- Input routing in settings (bottom/top mic, Bluetooth, wired) is not wired to Oboe presets yet;
+  the service always asks for `VoiceRecognition`. Headphone monitoring exists in the engine but
+  the recorder UI keeps it off until there is a control for it.
+- There is no crash recovery for an abandoned take: a process killed mid-recording leaves an Ogg
+  stream without its EOS page. Scanning and repair belong to the library phase.
 - Library is an empty-state shell until the storage layer lands in Phase 4.
 - `SystemAudio` input is hidden unless Shizuku Mode is active and does not yet route anywhere.
 - No unit tests yet: the test dependency is wired, but tests cannot be executed in this
@@ -157,7 +192,18 @@ placeholder counts; each Kotlin `package` matches its directory; braces balance 
 files; and every `com.sui.recorder.*` import resolves to a declared symbol. Gradle wrapper JAR
 validated as a complete zip.
 
+**Phase 3 static verification (2026-12-09)** — the Kotlin layer still cannot be compiled here (no
+JDK/SDK/NDK), so this phase was checked structurally: the manifest declares the service with
+`foregroundServiceType="microphone"` and the matching `FOREGROUND_SERVICE_MICROPHONE` permission;
+`.service.RecordingForegroundService` matches its package and directory; every `R.string`,
+`R.drawable` and `com.sui.recorder.*` symbol referenced from the new Kotlin resolves to a declared
+resource or file; format-argument counts match their placeholders; braces balance across all 29
+Kotlin files. The state machine was reviewed by hand for the start/stop race (stopping while the
+streams are still opening cancels the start and shuts the engine down instead of leaving an
+orphaned session).
+
 **Not verified:** Compose UI rendering, Kotlin compilation, AAPT resource linking, the
 `assembleDebug` gate itself, arm64-v8a NDK compilation, Oboe stream behaviour on a device, and
 Shizuku runtime behaviour. The Gradle, Compose and Oboe layers are written against stable APIs but
-have not been compiled in this sandbox — treat the first CI run as the real gate.
+have not been compiled in this sandbox — treat the first CI run as the real gate. The foreground
+service, notification actions, permission flow and wake-lock behaviour have never run on a device.
