@@ -16,27 +16,36 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 include(ThirdPartyDeps)
 
+find_package(Threads REQUIRED)
+
 # ---------------------------------------------------------------------------
 # Portable DSP core.
 #
 # Everything in sui_dsp/ is free of Android dependencies so the hard real-time
-# rules (48 kHz / 480 frame alignment, lock-free transport) can be exercised on
-# a host toolchain: tools/dsp-harness/.
+# rules (48 kHz / 480 frame alignment, lock-free transport, the enhancement
+# chain, the Opus/Ogg writer) can be exercised on a host toolchain.
 # ---------------------------------------------------------------------------
 add_library(sui_dsp STATIC
     sui_dsp/src/dsp_tuning.cpp
+    sui_dsp/src/dsp_chain.cpp
 )
 target_include_directories(sui_dsp PUBLIC "${CMAKE_CURRENT_LIST_DIR}/sui_dsp/include")
-target_link_libraries(sui_dsp PUBLIC sui_audio_deps)
+target_link_libraries(sui_dsp PUBLIC sui_audio_deps Threads::Threads)
 target_compile_options(sui_dsp PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-parameter)
 
 # ---------------------------------------------------------------------------
-# Android shared library boundary.
+# Android stream layer. Oboe and android/log only exist on device, so this is
+# excluded from host builds; the pipeline above is driven directly by the
+# harness instead.
 # ---------------------------------------------------------------------------
 if(NOT SUI_HOST_BUILD)
+    # -----------------------------------------------------------------------
+    # Shared library boundary.
+    # -----------------------------------------------------------------------
     add_library(sui SHARED
         sui_jni.cpp
     )
+    target_include_directories(sui PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
     target_link_libraries(sui PRIVATE sui_dsp)
     target_compile_options(sui PRIVATE -Wall -Wextra -Wno-unused-parameter)
     set_target_properties(sui PROPERTIES
@@ -45,5 +54,3 @@ if(NOT SUI_HOST_BUILD)
         OUTPUT_NAME "sui"
     )
 endif()
-
-# Host builds link these into a test executable; see SUI_HOST_BUILD above.
