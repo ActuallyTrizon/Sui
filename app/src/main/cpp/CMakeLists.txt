@@ -29,6 +29,7 @@ add_library(sui_dsp STATIC
     sui_dsp/src/dsp_tuning.cpp
     sui_dsp/src/dsp_chain.cpp
     sui_dsp/src/ogg_muxer.cpp
+    sui_dsp/src/recording_pipeline.cpp
 )
 target_include_directories(sui_dsp PUBLIC "${CMAKE_CURRENT_LIST_DIR}/sui_dsp/include")
 target_link_libraries(sui_dsp PUBLIC sui_audio_deps Threads::Threads)
