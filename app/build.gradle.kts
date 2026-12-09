@@ -10,6 +10,10 @@ android {
     namespace = "com.sui.recorder"
     compileSdk = 36
 
+    // Pinned so CI and local builds agree on the exact NDK. The workflow installs
+    // this same revision; bump both together.
+    ndkVersion = "27.0.12077973"
+
     defaultConfig {
         applicationId = "com.sui.recorder"
         minSdk = 26

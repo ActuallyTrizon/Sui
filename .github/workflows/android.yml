@@ -1,0 +1,70 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push supersedes an in-flight build of the same ref.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  assemble-debug:
+    name: assembleDebug (arm64-v8a + armeabi-v7a + x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Installs cmdline-tools, sets ANDROID_HOME/ANDROID_SDK_ROOT and accepts
+      # the SDK licences.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      # Pinned to the versions the build actually uses. ndkVersion in
+      # app/build.gradle.kts must match the NDK installed here, and the CMake
+      # version must match externalNativeBuild.cmake.version.
+      - name: Install SDK packages
+        run: |
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "build-tools;36.1.0" \
+            "ndk;27.0.12077973" \
+            "cmake;3.22.1"
+          echo "NDK at ${ANDROID_HOME}/ndk/27.0.12077973"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # The wrapper JAR was generated on a different platform; make sure the
+      # executable bit survived the checkout before invoking it.
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      # The APK is the artefact a reviewer installs; failing the job if it is
+      # missing keeps a green run meaningful.
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sui-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

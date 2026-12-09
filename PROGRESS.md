@@ -123,7 +123,8 @@ on resume because it was trained on discarded audio.
 
 - `./gradlew assembleDebug` has **not** been executed in the development sandbox (no JDK, no
   Android SDK, no NDK). Native compilation and the DSP contracts were verified on a host
-  toolchain instead — see the verification log below. The Gradle/Kotlin layer is unverified.
+  toolchain instead — see the verification log below. The Gradle/Kotlin layer is unverified
+  until the CI workflow (`.github/workflows/android.yml`) has run at least once.
 - The Oboe layer (`cpp/engine/`) is Android-only and therefore never *ran* here; it type-checks
   against the real Oboe 1.9.3 headers and the callback paths are exercised indirectly by the
   pipeline tests, but on-device stream behaviour is unproven until Phase 3.
