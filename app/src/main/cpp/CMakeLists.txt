@@ -41,6 +41,13 @@ target_compile_options(sui_dsp PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-para
 # harness instead.
 # ---------------------------------------------------------------------------
 if(NOT SUI_HOST_BUILD)
+    add_library(sui_engine STATIC
+        engine/oboe_audio_io.cpp
+    )
+    target_include_directories(sui_engine PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+    target_link_libraries(sui_engine PUBLIC sui_dsp)
+    target_compile_options(sui_engine PRIVATE -Wall -Wextra -Wno-unused-parameter)
+
     # -----------------------------------------------------------------------
     # Shared library boundary.
     # -----------------------------------------------------------------------
@@ -48,7 +55,7 @@ if(NOT SUI_HOST_BUILD)
         sui_jni.cpp
     )
     target_include_directories(sui PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
-    target_link_libraries(sui PRIVATE sui_dsp)
+    target_link_libraries(sui PRIVATE sui_engine)
     target_compile_options(sui PRIVATE -Wall -Wextra -Wno-unused-parameter)
     set_target_properties(sui PROPERTIES
         CXX_VISIBILITY_PRESET hidden
