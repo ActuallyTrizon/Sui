@@ -14,7 +14,22 @@ Living status file. Updated after every completed task.
 - [x] DataStore-backed settings (appearance, DSP, encoding, input routing, naming template)
 - [x] Navigation scaffold: Recorder / Library / Settings
 - [x] `ModeManager` with Shizuku bind/permission checks, binder death listener, Base fallback
-- [ ] Phase 2 — native engine, ring buffers, DSP chain, Opus writer
+
+## Phase 2 — Native engine, DSP chain, Opus/Ogg writer
+
+- [x] Oboe input stream: 48 kHz mono, low latency, exclusive, unprocessed-ish preset
+- [x] Oboe output stream: headphone monitoring + AEC far-end reference, opened only when requested
+- [x] Device-rate safety: 44.1 kHz capture is resampled to the fixed 48 kHz DSP clock
+- [x] Stream recovery: route changes reconnect the streams, bounded to a single attempt at a time
+- [x] `DspChain`: SpeexDSP AEC → RNNoise (wet/dry) → smoothed VAD gate → SpeexDSP AGC
+- [x] Deferred reconfiguration: live tuning changes land on a frame boundary, AEC rebuild included
+- [x] `RecordingPipeline`: capture ring → DSP thread (re-blocks into 480) → packet ring → writer thread
+- [x] libopus encoder (bitrate, VBR, complexity, VOIP/AUDIO signal), 10 ms frames
+- [x] Ogg muxer: CRCs, BOS/EOS pages, `OpusHead` pre-skip, `OpusTags`, multi-packet pages
+- [x] WAV writer (16/24-bit) for the compatibility formats already exposed in settings
+- [x] JNI surface: start/stop/pause/resume, monitor toggle, live DSP config, level meter, stats
+- [x] Kotlin contract: `RecordingRequest`, `CapturePreset`, `RecordingStats`, typed wrappers
+- [x] Host harness: container round-trip, DSP chain, full pipeline proven by Opus decode
 - [ ] Phase 3 — foreground service, recorder UI, live visualizer
 - [ ] Phase 4 — player, offline post-processing, export/share
 
@@ -32,6 +47,34 @@ NDK/CMake in the loop.
 `static_assert`, and the RNNoise frame size is verified at runtime by the host harness.
 `sui/ring_buffer.h` is a power-of-two SPSC queue with cache-line padded indices, release/acquire
 publication and no allocation on the audio path.
+
+**Three-thread model (Phase 2).** Oboe's callback only copies into the capture ring. A DSP thread
+drains it, re-blocks arbitrary burst sizes into exact 480-sample frames, runs `DspChain` and the
+encoder, then pushes packets into a 256-slot ring. A writer thread owns the container and all file
+I/O, so a slow filesystem cannot stall the graph. On `stop()` the DSP loop first drains everything
+already captured; only a trailing partial frame is discarded, because padding it would fabricate
+audio.
+
+**DSP order.** AEC (SpeexDSP MDF, filter length derived from the UI's tail setting) → RNNoise with
+a wet/dry blend → VAD gate → AGC (SpeexDSP preprocessor used for gain only; its denoiser stays off
+so two noise estimators do not fight). The gate ramps open fast and closed slowly instead of
+switching per frame, which avoids audible clicks at the VAD threshold.
+
+**Reconfiguration.** `setTuning()` publishes a request; the DSP thread applies it at a frame
+boundary. Changing the AEC tail reallocates the adaptive filter, which must never happen under the
+frame clock — hence the deferral rather than a lock around `process()`.
+
+**Device sample rate.** Oboe is asked for 48 kHz, but the platform may insist on 44.1 kHz. The
+input callback then resamples with SpeexDSP into the fixed 48 kHz geometry, so `DspChain` and the
+encoder never see a variable rate. If the *output* device will not run 48 kHz mono, monitoring is
+dropped rather than playing the tap at the wrong speed. If capture is resampled, that is reported
+through `nativeGetAudioDiagnostics`.
+
+**Ogg muxing.** The project writes Ogg itself instead of vendoring libogg: one logical stream needs
+a page writer, the Ogg CRC-32 (0x04C11DB7, not zlib's) and two header packets. Pages accumulate
+until ~4 KB or 255 lacing segments, so the 27-byte header does not dominate a 32 kbps stream.
+Granule positions count pre-skip plus encoded samples, and the file always ends with an EOS page
+even if no audio reached it.
 
 **Native dependency pinning.** Sources are fetched from GitHub archives at an immutable commit,
 not a tag, because tags move. RNNoise is pinned to a master commit rather than `v0.2`: the tagged
@@ -53,6 +96,17 @@ applied as a final overlay on the dark scheme so it composes with either path.
 - `./gradlew assembleDebug` has **not** been executed in the development sandbox (no JDK, no
   Android SDK, no NDK). Native compilation and the DSP contracts were verified on a host
   toolchain instead — see the verification log below. The Gradle/Kotlin layer is unverified.
+- The Oboe layer (`cpp/engine/`) is Android-only and therefore never *ran* here; it type-checks
+  against the real Oboe 1.9.3 headers and the callback paths are exercised indirectly by the
+  pipeline tests, but on-device stream behaviour is unproven until Phase 3.
+- `setInputPreset`/`setSharingMode` are requests: a device may refuse an exclusive low-latency
+  stream. Oboe falls back internally; `nativeGetAudioDiagnostics` reports what actually opened.
+- AEC has no far-end signal unless monitoring is on, because Sui only knows what *it* plays. With
+  monitoring off the reference is silence and the canceller passes audio through largely intact.
+- Pause drains and discards captured audio while keeping the file open; the resulting Opus stream
+  has a continuous timeline rather than a gap. Bookmark markers land in Phase 3.
+- WAV recording writes from the DSP thread (24-bit stereo frames do not fit the Opus packet bound),
+  so a stalled filesystem can delay audio there; Opus is unaffected.
 - Material 3 *Expressive* is currently expressed through the shape/type scale and motion of
   standard M3 components. `MaterialExpressiveTheme` is not used yet to avoid an unverifiable
   experimental API in a build that cannot be compiled here.
@@ -73,22 +127,37 @@ applied as a final overlay on the dark scheme so it composes with either path.
   alignment, RNNoise frame size == 480, Speex AEC+AGC processing a frame, Opus encoding one
   10 ms frame at 32 kbps → all passed.
 
-**Shipped CMakeLists host build** — the actual `app/src/main/cpp/CMakeLists.txt` (not just the
-harness) configured and produced `libsui_dsp.a` with no warnings from Sui code. The only build
-warnings come from RNNoise's intentional null-dereference assert idiom, upstream of us.
+**Phase 2 host tests (2026-12-09)** — same harness, extended:
 
-**JNI syntax check** — `sui_jni.cpp` compiled against a JNI header stub with `-Wall -Wextra`: the
-registration table, casts and signatures are syntactically sound and match the Kotlin
-`external` declarations (static, registered by name from `JNI_OnLoad`).
+- Ogg muxer: 60 packets of 10–529 bytes round-trip; every page checksum recomputed and matched,
+  sequence numbers contiguous, BOS on the first page, `OpusHead` fields (version, channels,
+  pre-skip, 48 000 rate) exact, `OpusTags` present, EOS on the last page, final granule equal to
+  pre-skip + 60×480, and all 60 packets recoverable from the lacing tables.
+- WAV writer: 16-bit and 24-bit/stereo file sizes match the patched RIFF and data chunk sizes.
+- DSP chain: AEC+RNNoise+AGC run 40 frames with VAD in range and audio surviving; `rawBypass` is
+  bit-exact and tears the echo canceller down; re-applying tuning rebuilds it live.
+- Pipeline (Ogg): one second of 440 Hz tone pushed in 128/192/240/480-sample bursts was re-blocked,
+  enhanced, encoded and muxed; the resulting file decodes with libopus into exactly 48 000 samples
+  across 100 packets with no decode errors, and the page CRCs are valid.
+- Pipeline (WAV): passthrough capture produced ≥ 1 s of PCM with a consistent data chunk.
+- `libsui_dsp.a` rebuilt from the shipped `app/src/main/cpp/CMakeLists.txt` (not just the harness)
+  with no warnings from Sui code.
 
-**Static checks** — a script verified: version catalog parses as TOML; every XML resource and
-the manifest are well-formed; all 82 string resources referenced from Kotlin/XML exist; every
+**JNI consistency** — both `sui_jni.cpp` and `engine/oboe_audio_io.cpp` compile clean against the
+real Oboe headers with `-Wall -Wextra` (the only warning is an unused parameter inside Oboe's own
+`AudioStream.h`). A script derives the JNI descriptor of every Kotlin `external fun` and compares
+it with the `RegisterNatives` table: 17 declarations, 17 registrations, all matching. This caught
+three wrong descriptors, including `nativeSanitizeTuning`, which had shipped in Phase 1 with an
+`int` in a `float` slot and would have failed on first call.
+
+**Static checks** — version catalog parses as TOML; every XML resource and the manifest are
+well-formed; all 82 string resources referenced from Kotlin/XML exist; every
 `@string`/`@color`/`@drawable`/`@mipmap` reference resolves; format-argument counts match the
-placeholder counts; each Kotlin `package` matches its directory; braces balance in all 24 Kotlin
+placeholder counts; each Kotlin `package` matches its directory; braces balance in all 25 Kotlin
 files; and every `com.sui.recorder.*` import resolves to a declared symbol. Gradle wrapper JAR
 validated as a complete zip.
 
 **Not verified:** Compose UI rendering, Kotlin compilation, AAPT resource linking, the
-`assembleDebug` gate itself, arm64-v8a NDK compilation, and Shizuku runtime behaviour on a
-device. The Gradle and Compose layers are written against stable, long-lived APIs but have not
-been compiled in this sandbox — treat the first CI run as the real gate.
+`assembleDebug` gate itself, arm64-v8a NDK compilation, Oboe stream behaviour on a device, and
+Shizuku runtime behaviour. The Gradle, Compose and Oboe layers are written against stable APIs but
+have not been compiled in this sandbox — treat the first CI run as the real gate.

@@ -9,9 +9,11 @@ the knobs that stock apps hide: AEC tail length, AGC target, VAD threshold, Opus
 application mode, input routing, and a choice between plain **Base Mode** and elevated
 **Shizuku Mode**.
 
-> **Status: Phase 1 complete.** The theme engine, navigation, settings persistence and privilege
-> mode manager are live; the native dependency stack builds and is exercised by a host harness.
-> Capture and playback arrive in Phases 2–4. See [PROGRESS.md](PROGRESS.md).
+> **Status: Phase 2 complete.** The theme engine, navigation, settings persistence and privilege
+> mode manager are live. The native recording engine — Oboe streams, the 480-sample DSP graph,
+> Opus encoding and an Ogg muxer — is implemented and verified on a host toolchain by end-to-end
+> decode tests. The foreground service, recorder UI and player arrive in Phases 3–4. See
+> [PROGRESS.md](PROGRESS.md).
 
 ## Features
 
@@ -103,6 +105,7 @@ writer thread.
 app/src/main/
 ├── cpp/                     C++17 native engine
 │   ├── cmake/               pinned third-party glue
+│   ├── engine/              Oboe input + monitor output streams (Android only)
 │   ├── sui_dsp/             portable DSP core (host-buildable)
 │   └── sui_jni.cpp          JNI registration
 ├── java/com/sui/recorder/
