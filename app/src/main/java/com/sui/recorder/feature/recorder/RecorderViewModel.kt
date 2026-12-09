@@ -11,6 +11,8 @@ import com.sui.recorder.core.model.VisualizerStyle
 import com.sui.recorder.core.mode.ModeManager
 import com.sui.recorder.core.mode.PrivilegeState
 import com.sui.recorder.core.nativebridge.NativeEngine
+import com.sui.recorder.core.session.RecordingController
+import com.sui.recorder.core.session.RecordingState
 import com.sui.recorder.di.AppContainer
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +23,7 @@ import kotlinx.coroutines.launch
 class RecorderViewModel(
     private val settingsRepository: SettingsRepository,
     private val modeManager: ModeManager,
+    private val recordingController: RecordingController,
 ) : ViewModel() {
 
     val dsp: StateFlow<DspSettings> = settingsRepository.settings
@@ -33,8 +36,22 @@ class RecorderViewModel(
 
     val privilege: StateFlow<PrivilegeState> = modeManager.state
 
+    /** Mirrors the foreground service; survives activity recreation. */
+    val recording: StateFlow<RecordingState> = recordingController.state
+
     /** Reported by the native library, or "unavailable" if it failed to load. */
     val engineInfo: String = NativeEngine.buildInfo
+
+    fun startRecording() = recordingController.start()
+
+    fun pauseRecording() = recordingController.pause()
+
+    fun resumeRecording() = recordingController.resume()
+
+    fun stopRecording() = recordingController.stop()
+
+    /** Dismisses a finished or failed take banner. */
+    fun acknowledgeRecording() = recordingController.acknowledge()
 
     fun setVoiceIsolation(enabled: Boolean) = updateDsp { it.copy(voiceIsolation = enabled) }
 
@@ -51,10 +68,22 @@ class RecorderViewModel(
         modeManager.requestShizukuPermission()
     }
 
+    /**
+     * Persists the toggle and, when a take is running, applies it to the live
+     * graph as well. The native side clamps and returns what it actually uses.
+     */
     private fun updateDsp(transform: (DspSettings) -> DspSettings) {
         viewModelScope.launch {
+            var applied: DspSettings? = null
             settingsRepository.update { current ->
-                current.copy(dsp = transform(current.dsp))
+                val next = transform(current.dsp)
+                applied = next
+                current.copy(dsp = next)
+            }
+            applied?.let { dsp ->
+                if (recordingController.state.value is RecordingState.Active) {
+                    NativeEngine.setDspConfig(dsp)
+                }
             }
         }
     }
@@ -67,6 +96,7 @@ class RecorderViewModel(
                 RecorderViewModel(
                     settingsRepository = container.settingsRepository,
                     modeManager = container.modeManager,
+                    recordingController = container.recordingController,
                 )
             }
         }

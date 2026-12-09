@@ -90,6 +90,18 @@
     <string name="visualizer_mirror">Mirror</string>
     <string name="visualizer_minimal">Minimal</string>
 
+    <string name="recorder_recording_title">Recording</string>
+    <string name="recorder_paused_title">Paused</string>
+    <string name="recorder_starting">Preparing…</string>
+    <string name="recorder_saving">Saving…</string>
+    <string name="recorder_saved_title">Saved</string>
+    <string name="recorder_failed_title">Could not record</string>
+    <string name="recorder_starting_subtitle">Opening the microphone and encoder</string>
+    <string name="recorder_saving_subtitle">Finalising the container</string>
+    <string name="recorder_saved_subtitle">%1$s · %2$s</string>
+    <string name="recorder_tap_to_record">Tap to record</string>
+    <string name="recorder_tap_to_pause">Tap pause to hold the take</string>
+    <string name="recorder_tap_to_resume">Paused — tap play to continue</string>
 
     <string name="recording_state_starting">Preparing…</string>
     <string name="recording_state_active">%1$s · recording</string>
@@ -101,8 +113,10 @@
     <string name="recording_stop">Stop</string>
     <string name="recording_error_start">Could not start the recorder. Check microphone access and try again.</string>
 
-    <string name="recorder_capture_pending">Capture engine arrives with Phase 2</string>
     <string name="cd_record">Start recording</string>
+    <string name="cd_pause">Pause recording</string>
+    <string name="cd_resume">Resume recording</string>
+    <string name="cd_stop">Stop recording</string>
     <string name="cd_accent_swatch">Select accent color</string>
     <string name="phase_note">Phase 1: theme engine, navigation and privilege mode are live. Capture and playback arrive in the next phases.</string>
 </resources>
