@@ -10,7 +10,6 @@
     <string name="recorder_idle_title">Ready to record</string>
     <string name="recorder_idle_subtitle">Voice isolation, echo cancellation and gain run on-device at 48 kHz.</string>
     <string name="recorder_start">Record</string>
-    <string name="recorder_capture_pending">Capture engine arrives with Phase 2</string>
     <string name="recorder_engine_label">Native engine</string>
 
     <string name="dsp_voice_isolation">Voice Isolation</string>
@@ -91,6 +90,18 @@
     <string name="visualizer_mirror">Mirror</string>
     <string name="visualizer_minimal">Minimal</string>
 
+
+    <string name="recording_state_starting">Preparing…</string>
+    <string name="recording_state_active">%1$s · recording</string>
+    <string name="recording_state_paused">%1$s · paused</string>
+    <string name="recording_channel_name">Recording</string>
+    <string name="recording_channel_description">Keeps capture running while Sui is in the background</string>
+    <string name="recording_pause">Pause</string>
+    <string name="recording_resume">Resume</string>
+    <string name="recording_stop">Stop</string>
+    <string name="recording_error_start">Could not start the recorder. Check microphone access and try again.</string>
+
+    <string name="recorder_capture_pending">Capture engine arrives with Phase 2</string>
     <string name="cd_record">Start recording</string>
     <string name="cd_accent_swatch">Select accent color</string>
     <string name="phase_note">Phase 1: theme engine, navigation and privilege mode are live. Capture and playback arrive in the next phases.</string>

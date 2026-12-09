@@ -41,6 +41,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Owns the capture session while the UI is gone. Not exported: only this
+             app's own controller starts it. -->
+        <service
+            android:name=".service.RecordingForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="false" />
+
         <!-- Required so Shizuku can hand us the privileged binder. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

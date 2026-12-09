@@ -1,0 +1,391 @@
+package com.sui.recorder.service
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import com.sui.recorder.MainActivity
+import com.sui.recorder.R
+import com.sui.recorder.SuiApplication
+import com.sui.recorder.core.model.OpusApplication
+import com.sui.recorder.core.model.OutputFormat
+import com.sui.recorder.core.nativebridge.CapturePreset
+import com.sui.recorder.core.nativebridge.NativeEngine
+import com.sui.recorder.core.nativebridge.RecordingRequest
+import com.sui.recorder.core.session.RecordingController
+import com.sui.recorder.core.session.RecordingState
+import com.sui.recorder.core.session.RecordingStorage
+import com.sui.recorder.di.AppContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+/**
+ * Keeps a capture session alive while Sui is in the background.
+ *
+ * The service owns the native session lifecycle: it resolves the destination,
+ * opens the recording, keeps the process awake, mirrors state into
+ * [RecordingController] and tears everything down on stop. It is deliberately
+ * not bound — the UI only sends actions and observes the shared state, so an
+ * activity recreation cannot interrupt a take.
+ */
+class RecordingForegroundService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val container: AppContainer
+        get() = (application as SuiApplication).container
+
+    private val controller: RecordingController
+        get() = container.recordingController
+
+    private var startJob: Job? = null
+    private var tickerJob: Job? = null
+
+    private var filePath: String? = null
+    private var format: OutputFormat = OutputFormat.Opus
+    private var bitrateKbps: Int = 32
+    private var startedAtMillis: Long = 0L
+    private var pausedAtMillis: Long = 0L
+    private var pausedTotalMillis: Long = 0L
+    private var paused: Boolean = false
+
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureNotificationChannel()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> beginSession()
+            ACTION_PAUSE -> setPaused(true)
+            ACTION_RESUME -> setPaused(false)
+            ACTION_STOP -> endSession()
+            else -> if (filePath == null) stopSelf()
+        }
+        // A capture cannot be resumed by the system: the audio streams and the
+        // half-written file are gone. Restarting would silently produce a file
+        // with a hole in it.
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        tickerJob?.cancel()
+        startJob?.cancel()
+        releaseWakeLock()
+        // Last-resort teardown: if the service is killed while a file is open, at
+        // least finalise the container rather than leaking a truncated stream.
+        if (filePath != null) {
+            NativeEngine.stopRecording()
+            filePath = null
+        }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------------
+    // Session lifecycle
+    // ---------------------------------------------------------------------
+
+    private fun beginSession() {
+        if (startJob?.isActive == true || filePath != null) return
+
+        // The platform requires the notification to exist almost immediately
+        // after startForegroundService, so post a "preparing" one synchronously
+        // and refine it once the streams are live.
+        startForegroundCompat(getString(R.string.recording_state_starting))
+        controller.publish(RecordingState.Starting)
+
+        startJob = scope.launch {
+            val settings = container.settingsRepository.settings.first()
+            val destination = RecordingStorage.newRecording(this@RecordingForegroundService, settings)
+
+            format = settings.encoding.format
+            bitrateKbps = settings.encoding.bitrateKbps
+
+            val request = RecordingRequest(
+                path = destination.absolutePath,
+                format = format,
+                bitrateKbps = bitrateKbps,
+                voipOpus = settings.encoding.application == OpusApplication.Voip,
+                // Routing (bottom/top/Bluetooth) is a Phase 3.5 concern; the preset
+                // asks the platform for an unprocessed-ish path without assuming it.
+                preset = CapturePreset.VoiceRecognition,
+                monitor = false,
+            )
+
+            if (!NativeEngine.startRecording(request, settings.dsp)) {
+                controller.publish(RecordingState.Failed(getString(R.string.recording_error_start)))
+                stopForegroundCompat()
+                stopSelf()
+                return@launch
+            }
+
+            // The user may have hit stop while the streams were opening; the
+            // start call is blocking, so the answer only arrives here.
+            if (!isActive) {
+                NativeEngine.stopRecording()
+                return@launch
+            }
+
+            filePath = destination.absolutePath
+            startedAtMillis = SystemClock.elapsedRealtime()
+            pausedTotalMillis = 0L
+            pausedAtMillis = 0L
+            paused = false
+
+            acquireWakeLock()
+            publishActive()
+            startTicker()
+        }
+    }
+
+    private fun setPaused(pause: Boolean) {
+        val path = filePath ?: return
+        if (pause == paused) return
+
+        val changed = if (pause) NativeEngine.pauseRecording() else NativeEngine.resumeRecording()
+        if (!changed) return
+
+        if (pause) {
+            pausedAtMillis = SystemClock.elapsedRealtime()
+            releaseWakeLock()
+        } else {
+            pausedTotalMillis += SystemClock.elapsedRealtime() - pausedAtMillis
+            acquireWakeLock()
+        }
+        paused = pause
+        controller.publish(
+            RecordingState.Active(
+                filePath = path,
+                format = format,
+                bitrateKbps = bitrateKbps,
+                startedAtMillis = startedAtMillis,
+                elapsedMillis = elapsedMillis(),
+                paused = paused,
+            ),
+        )
+        updateNotification()
+    }
+
+    private fun endSession() {
+        val path = filePath
+        if (path == null) {
+            // Still opening: abandon the start instead of letting it publish a
+            // session nobody is listening to.
+            startJob?.cancel()
+            controller.publish(RecordingState.Idle)
+            stopForegroundCompat()
+            stopSelf()
+            return
+        }
+
+        controller.publish(RecordingState.Stopping)
+        tickerJob?.cancel()
+        tickerJob = null
+        releaseWakeLock()
+
+        val duration = elapsedMillis()
+        NativeEngine.stopRecording()
+
+        filePath = null
+        paused = false
+        startedAtMillis = 0L
+        pausedTotalMillis = 0L
+
+        controller.publish(RecordingState.Saved(path, duration, format))
+        stopForegroundCompat()
+        stopSelf()
+    }
+
+    private fun startTicker() {
+        tickerJob?.cancel()
+        tickerJob = scope.launch {
+            while (true) {
+                delay(1_000L)
+                if (filePath == null) break
+                publishActive()
+                updateNotification()
+            }
+        }
+    }
+
+    private fun publishActive() {
+        val path = filePath ?: return
+        controller.publish(
+            RecordingState.Active(
+                filePath = path,
+                format = format,
+                bitrateKbps = bitrateKbps,
+                startedAtMillis = startedAtMillis,
+                elapsedMillis = elapsedMillis(),
+                paused = paused,
+            ),
+        )
+    }
+
+    /** Elapsed wall time minus paused spans; the container's timeline, not the clock. */
+    private fun elapsedMillis(): Long {
+        if (startedAtMillis == 0L) return 0L
+        val now = if (paused) pausedAtMillis else SystemClock.elapsedRealtime()
+        return (now - startedAtMillis - pausedTotalMillis).coerceAtLeast(0L)
+    }
+
+    // ---------------------------------------------------------------------
+    // Foreground notification
+    // ---------------------------------------------------------------------
+
+    private fun startForegroundCompat(text: String) {
+        val notification = buildNotification(text)
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+        )
+    }
+
+    private fun stopForegroundCompat() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+
+        val primaryAction = if (paused) R.string.recording_resume else R.string.recording_pause
+        val primaryActionName = if (paused) ACTION_RESUME else ACTION_PAUSE
+        builder.addAction(
+            0,
+            getString(primaryAction),
+            servicePendingIntent(primaryActionName, 1),
+        )
+        builder.addAction(
+            0,
+            getString(R.string.recording_stop),
+            servicePendingIntent(ACTION_STOP, 2),
+        )
+        return builder.build()
+    }
+
+    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, RecordingForegroundService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun updateNotification() {
+        val text = getString(
+            if (paused) R.string.recording_state_paused else R.string.recording_state_active,
+            formatDuration(elapsedMillis()),
+        )
+        runCatching {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification(text))
+        }
+    }
+
+    private fun ensureNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.recording_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.recording_channel_description)
+            setShowBadge(false)
+            enableVibration(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun formatDuration(millis: Long): String {
+        val totalSeconds = millis / 1000
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) {
+            String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Wake lock
+    // ---------------------------------------------------------------------
+
+    @SuppressLint("WakelockTimeout")
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val power = getSystemService(PowerManager::class.java) ?: return
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+            setReferenceCounted(false)
+            // Held for exactly as long as the session is live; released in
+            // endSession/onDestroy. A timeout here would silently stop the CPU
+            // keeping up with the writer thread.
+            acquire()
+        }
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { lock -> if (lock.isHeld) lock.release() }
+        wakeLock = null
+    }
+
+    companion object {
+        const val ACTION_START = "com.sui.recorder.action.START"
+        const val ACTION_PAUSE = "com.sui.recorder.action.PAUSE"
+        const val ACTION_RESUME = "com.sui.recorder.action.RESUME"
+        const val ACTION_STOP = "com.sui.recorder.action.STOP"
+
+        private const val CHANNEL_ID = "recording"
+        private const val NOTIFICATION_ID = 1001
+        private const val WAKE_LOCK_TAG = "Sui:recording"
+
+        fun intent(context: Context, action: String): Intent =
+            Intent(context, RecordingForegroundService::class.java).setAction(action)
+    }
+}

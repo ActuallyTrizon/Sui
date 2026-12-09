@@ -5,6 +5,7 @@ import com.sui.recorder.core.data.SettingsRepository
 import com.sui.recorder.core.data.suiSettingsDataStore
 import com.sui.recorder.core.mode.ModeManager
 import com.sui.recorder.core.mode.ShizukuModeManager
+import com.sui.recorder.core.session.RecordingController
 
 /**
  * Manual dependency container.
@@ -23,5 +24,14 @@ class AppContainer(context: Context) {
 
     val modeManager: ModeManager by lazy {
         ShizukuModeManager(appContext)
+    }
+
+    /**
+     * Shared recording state. The foreground service and the UI both resolve
+     * this same instance, which is why a take survives activity recreation
+     * without a binder.
+     */
+    val recordingController: RecordingController by lazy {
+        RecordingController(appContext)
     }
 }
