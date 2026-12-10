@@ -45,9 +45,11 @@ Living status file. Updated after every completed task.
 
 ## Architecture notes
 
-**Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 36,
+**Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.0,
 minSdk 26, targetSdk 36. Versions were resolved against the live Maven metadata rather than
-written from memory.
+written from memory. Kotlin compilation comes from AGP 9's built-in Kotlin support, so
+`org.jetbrains.kotlin.android` is deliberately not applied anywhere; only the Compose compiler
+plugin is applied per module. `jvmTarget` is left to default to `targetCompatibility` (17).
 
 **Dependency injection.** Manual `AppContainer` instead of Hilt. The graph is four objects deep,
 and skipping KSP removes an annotation-processor version coupling from a build that already has
@@ -124,7 +126,7 @@ on resume because it was trained on discarded audio.
 - `./gradlew assembleDebug` has **not** been executed in the development sandbox (no JDK, no
   Android SDK, no NDK). Native compilation and the DSP contracts were verified on a host
   toolchain instead — see the verification log below. The Gradle/Kotlin layer is unverified
-  until the CI workflow (`.github/workflows/android.yml`) has run at least once.
+  until the CI workflow (`.github/workflows/debug.yml`) has run green at least once.
 - The Oboe layer (`cpp/engine/`) is Android-only and therefore never *ran* here; it type-checks
   against the real Oboe 1.9.3 headers and the callback paths are exercised indirectly by the
   pipeline tests, but on-device stream behaviour is unproven until Phase 3.
@@ -208,3 +210,12 @@ orphaned session).
 Shizuku runtime behaviour. The Gradle, Compose and Oboe layers are written against stable APIs but
 have not been compiled in this sandbox — treat the first CI run as the real gate. The foreground
 service, notification actions, permission flow and wake-lock behaviour have never run on a device.
+
+**CI iteration (2026-12-09/10)** — the first GitHub Actions run (`logs_130406550438`) reached
+Gradle 9.9.3 with JDK 21 and the pinned SDK packages, then failed during plugin application:
+AGP 9 rejects `org.jetbrains.kotlin.android` because Kotlin support is built in. Fixing that
+surfaced a second blocker before it could fail a run: `androidx.core:core:1.19.1` declares
+`minCompileSdk=37` in its AAR metadata, which `compileSdk 36` cannot satisfy. Both were fixed
+(migrated to built-in Kotlin, `compileSdk = 37` with `compileSdkMinor = 0`, and API 37 is only
+published as `platforms;android-37.0`, so that is the package CI installs). Whether the Kotlin
+sources themselves compile is still unknown until the next run.

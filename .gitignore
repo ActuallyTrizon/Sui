@@ -44,3 +44,5 @@ app/src/main/cpp/third_party/
 # Logs & misc
 *.log
 *.swp
+# GitHub Actions log bundles downloaded for debugging
+logs_*/

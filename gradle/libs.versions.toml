@@ -39,5 +39,7 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+# AGP 9 compiles Kotlin itself (built-in Kotlin), so org.jetbrains.kotlin.android is
+# deliberately absent. The "kotlin" version above now only drives the Compose
+# compiler plugin, which still has to be applied per module.
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

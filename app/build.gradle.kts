@@ -1,14 +1,16 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+    // Kotlin itself comes from AGP 9's built-in Kotlin support; only the Compose
+    // compiler plugin is applied on top of it.
     alias(libs.plugins.kotlin.compose)
 }
 
 android {
     namespace = "com.sui.recorder"
-    compileSdk = 36
+    // 37 is required by the AAR metadata of androidx.core 1.19.x (minCompileSdk=37).
+    // targetSdk stays at 36: compiling against newer APIs is not a behaviour change.
+    compileSdk = 37
+    compileSdkMinor = 0
 
     // Pinned so CI and local builds agree on the exact NDK. The workflow installs
     // this same revision; bump both together.
@@ -87,11 +89,8 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
-    }
-}
+// jvmTarget is not set explicitly: built-in Kotlin defaults it to
+// compileOptions.targetCompatibility (17 above).
 
 dependencies {
     implementation(libs.androidx.core.ktx)
