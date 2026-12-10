@@ -45,7 +45,7 @@ Living status file. Updated after every completed task.
 
 ## Architecture notes
 
-**Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.0,
+**Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.1,
 minSdk 26, targetSdk 36. Versions were resolved against the live Maven metadata rather than
 written from memory. Kotlin compilation comes from AGP 9's built-in Kotlin support, so
 `org.jetbrains.kotlin.android` is deliberately not applied anywhere; only the Compose compiler
@@ -224,5 +224,11 @@ reached `:app:compileDebugKotlin`, which reported two real source errors. The Sh
 the Maven group id as the package name: the artifact is `dev.rikka.shizuku:api`, but its classes
 live in `rikka.shizuku` (the manifest and ProGuard rules already used that package). Separately
 `RecordingForegroundService` called the `CoroutineScope.isActive` extension inside `scope.launch`
-without importing it. Both are fixed. The native/CMake stage still has not been exercised, since
-`compileDebugKotlin` fails before `externalNativeBuildDebug` runs.
+without importing it. Both are fixed, and the next run (48532803053) reached
+`:app:compileDebugKotlin` with warnings only — the Kotlin layer compiles.
+
+That run then failed earlier in the task graph, at `:app:checkDebugAarMetadata`: the Compose 1.13.x
+modules (foundation-layout, animation, ui, ui-tooling) declare `minCompileMinorSdk=1` as well as
+`minCompileSdk=37`, so compiling against android-37.0 is rejected. `compileSdkMinor` is now 1 and
+CI installs `platforms;android-37.1`. The native/CMake stage is still unexercised: no run has yet
+reached `externalNativeBuildDebug`.

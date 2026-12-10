@@ -42,7 +42,7 @@ Android's own privilege boundary still decides what Sui can reach.
 ## Requirements
 
 - JDK 17 or newer
-- Android SDK with the **API 37.0** platform (published as `platforms;android-37.0`) and build
+- Android SDK with the **API 37.1** platform (published as `platforms;android-37.1`) and build
   tools 36.0.0
 - Android **NDK 27+** and **CMake 3.22.1+** (installed through the SDK manager)
 - A device or emulator running Android 8.0 (API 26) or newer

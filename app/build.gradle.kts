@@ -7,10 +7,11 @@ plugins {
 
 android {
     namespace = "com.sui.recorder"
-    // 37 is required by the AAR metadata of androidx.core 1.19.x (minCompileSdk=37).
+    // androidx.core 1.19.x declares minCompileSdk=37, and Compose 1.13.x declares
+    // minCompileSdk=37 with minCompileMinorSdk=1, so the platform has to be 37.1.
     // targetSdk stays at 36: compiling against newer APIs is not a behaviour change.
     compileSdk = 37
-    compileSdkMinor = 0
+    compileSdkMinor = 1
 
     // Pinned so CI and local builds agree on the exact NDK. The workflow installs
     // this same revision; bump both together.
