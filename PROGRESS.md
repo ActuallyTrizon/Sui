@@ -217,5 +217,12 @@ AGP 9 rejects `org.jetbrains.kotlin.android` because Kotlin support is built in.
 surfaced a second blocker before it could fail a run: `androidx.core:core:1.19.1` declares
 `minCompileSdk=37` in its AAR metadata, which `compileSdk 36` cannot satisfy. Both were fixed
 (migrated to built-in Kotlin, `compileSdk = 37` with `compileSdkMinor = 0`, and API 37 is only
-published as `platforms;android-37.0`, so that is the package CI installs). Whether the Kotlin
-sources themselves compile is still unknown until the next run.
+published as `platforms;android-37.0`, so that is the package CI installs).
+
+The next run (48452009472) got past configuration, dependency resolution and resource merging and
+reached `:app:compileDebugKotlin`, which reported two real source errors. The Shizuku import used
+the Maven group id as the package name: the artifact is `dev.rikka.shizuku:api`, but its classes
+live in `rikka.shizuku` (the manifest and ProGuard rules already used that package). Separately
+`RecordingForegroundService` called the `CoroutineScope.isActive` extension inside `scope.launch`
+without importing it. Both are fixed. The native/CMake stage still has not been exercised, since
+`compileDebugKotlin` fails before `externalNativeBuildDebug` runs.
