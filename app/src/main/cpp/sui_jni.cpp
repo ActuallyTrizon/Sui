@@ -2,9 +2,11 @@
 
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "engine/oboe_audio_io.h"
 #include "sui/dsp_tuning.h"
+#include "sui/media_io.h"
 #include "sui/recording_pipeline.h"
 
 namespace {
@@ -32,6 +34,15 @@ std::mutex g_controlMutex;
 
 jstring toJavaString(JNIEnv* env, const std::string& value) {
     return env->NewStringUTF(value.c_str());
+}
+
+std::string fromJavaString(JNIEnv* env, jstring value) {
+    if (value == nullptr) return {};
+    const char* utf = env->GetStringUTFChars(value, nullptr);
+    if (utf == nullptr) return {};
+    std::string copy(utf);
+    env->ReleaseStringUTFChars(value, utf);
+    return copy;
 }
 
 sui::DspTuning tuningFromJava(jfloat vad, jint tailMs, jfloat agcDb, jfloat ns,
@@ -253,6 +264,76 @@ jstring nativeGetAudioDiagnostics(JNIEnv* env, jclass /*clazz*/) {
     return toJavaString(env, info);
 }
 
+// ---------------------------------------------------------------------------
+// Library: probe, waveform analysis and offline re-render.
+//
+// These run on a background thread from Kotlin and never touch the live
+// capture session, so they take the control mutex only where they open files
+// that a recording might also be writing (they do not: distinct paths).
+// ---------------------------------------------------------------------------
+
+/// {valid, durationMs, sampleRate, channels, bitrateKbps, formatOrdinal}
+jlongArray nativeProbeRecording(JNIEnv* env, jclass /*clazz*/, jstring path) {
+    jlong values[6] = {0, 0, 0, 0, 0, 0};
+    const std::string target = fromJavaString(env, path);
+    if (!target.empty()) {
+        const sui::MediaInfo info = sui::probe(target);
+        if (info.valid) {
+            values[0] = 1;
+            values[1] = static_cast<jlong>(info.durationMs);
+            values[2] = static_cast<jlong>(info.sampleRate);
+            values[3] = static_cast<jlong>(info.channels);
+            values[4] = static_cast<jlong>(info.bitrateKbps);
+            values[5] = static_cast<jlong>(info.format);
+        }
+    }
+
+    jlongArray result = env->NewLongArray(6);
+    if (result != nullptr) {
+        env->SetLongArrayRegion(result, 0, 6, values);
+    }
+    return result;
+}
+
+/// Peak envelope in [0, 1]; empty when the file cannot be decoded.
+jfloatArray nativeAnalyseRecording(JNIEnv* env, jclass /*clazz*/, jstring path, jint buckets) {
+    std::vector<float> peaks;
+    const std::string target = fromJavaString(env, path);
+    if (!target.empty()) {
+        sui::analyse(target, buckets, peaks, nullptr);
+    }
+
+    // `jsize` is an alias of `jint`; spelling it as jint also compiles against
+    // the trimmed jni.h shim used for host-side syntax checks.
+    const jint count = static_cast<jint>(peaks.size());
+    jfloatArray result = env->NewFloatArray(count);
+    if (result != nullptr && count > 0) {
+        env->SetFloatArrayRegion(result, 0, count, peaks.data());
+    }
+    return result;
+}
+
+/// Returns an empty string on success, otherwise the reason it failed.
+jstring nativeRenderRecording(JNIEnv* env, jclass /*clazz*/, jstring input, jstring output,
+                              jint format, jint bitrateKbps, jboolean voip,
+                              jboolean voiceIsolation, jboolean echoCancellation,
+                              jboolean autoGain, jboolean rawBypass, jfloat vadThreshold,
+                              jint aecTailMs, jfloat agcTargetDb, jfloat noiseSuppression) {
+    const std::string source = fromJavaString(env, input);
+    const std::string destination = fromJavaString(env, output);
+    if (source.empty() || destination.empty()) return toJavaString(env, "missing path");
+    if (format < 0 || format > 2) return toJavaString(env, "unknown output format");
+
+    const sui::DspTuning tuning = sui::sanitize(tuningFromJava(
+        vadThreshold, aecTailMs, agcTargetDb, noiseSuppression, voiceIsolation,
+        echoCancellation, autoGain, rawBypass));
+
+    std::string error;
+    const bool rendered = sui::render(source, destination, static_cast<sui::OutputFormat>(format),
+                                      bitrateKbps * 1000, voip == JNI_TRUE, tuning, &error);
+    return toJavaString(env, rendered ? std::string() : error);
+}
+
 const JNINativeMethod kMethods[] = {
     {"nativeBuildInfo", "()Ljava/lang/String;", reinterpret_cast<void*>(nativeBuildInfo)},
     {"nativeSampleRate", "()I", reinterpret_cast<void*>(nativeSampleRate)},
@@ -275,6 +356,12 @@ const JNINativeMethod kMethods[] = {
     {"nativeGetStats", "()[J", reinterpret_cast<void*>(nativeGetStats)},
     {"nativeGetAudioDiagnostics", "()Ljava/lang/String;",
      reinterpret_cast<void*>(nativeGetAudioDiagnostics)},
+    {"nativeProbeRecording", "(Ljava/lang/String;)[J",
+     reinterpret_cast<void*>(nativeProbeRecording)},
+    {"nativeAnalyseRecording", "(Ljava/lang/String;I)[F",
+     reinterpret_cast<void*>(nativeAnalyseRecording)},
+    {"nativeRenderRecording", "(Ljava/lang/String;Ljava/lang/String;IIZZZZZFIFF)Ljava/lang/String;",
+     reinterpret_cast<void*>(nativeRenderRecording)},
 };
 
 } // namespace

@@ -1,6 +1,8 @@
 package com.sui.recorder.core.nativebridge
 
 import com.sui.recorder.core.model.DspSettings
+import com.sui.recorder.core.model.MediaMetadata
+import com.sui.recorder.core.model.OutputFormat
 
 /**
  * Kotlin side of the native audio engine.
@@ -155,6 +157,78 @@ object NativeEngine {
         null
     }
 
+    // --- library / offline processing ---------------------------------------
+
+    /**
+     * Container metadata, or null when the file is not a Sui container or the
+     * engine is unavailable. Reads headers only, so it is cheap enough to run
+     * for every file the library lists; the caller still moves it off the main
+     * thread because it touches disk.
+     */
+    fun probeRecording(path: String): MediaMetadata? {
+        if (!loaded) return null
+        return runCatching {
+            val values = nativeProbeRecording(path)
+            val format = if (values.size == 6) OutputFormat.entries.getOrNull(values[5].toInt()) else null
+            if (values.size < 6 || values[0] == 0L || format == null) {
+                null
+            } else {
+                MediaMetadata(
+                    durationMs = values[1],
+                    sampleRate = values[2].toInt(),
+                    channels = values[3].toInt(),
+                    bitrateKbps = values[4].toInt(),
+                    format = format,
+                )
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Peak envelope of the decoded file, `buckets` values in [0, 1]. Empty when
+     * the file cannot be decoded (a full decode, so call it off the main
+     * thread).
+     */
+    fun analyseRecording(path: String, buckets: Int = DEFAULT_PEAK_BUCKETS): FloatArray {
+        if (!loaded) return FloatArray(0)
+        return runCatching { nativeAnalyseRecording(path, buckets) }.getOrDefault(FloatArray(0))
+    }
+
+    /**
+     * Runs the enhancement graph over an existing 48 kHz WAV take and writes a
+     * new container.
+     *
+     * @return null when the engine is unavailable, an empty string on success,
+     *         otherwise the reason it failed (already user-facing)
+     */
+    fun renderRecording(
+        input: String,
+        output: String,
+        format: OutputFormat,
+        bitrateKbps: Int,
+        voip: Boolean,
+        dsp: DspSettings,
+    ): String? {
+        if (!loaded) return null
+        return runCatching {
+            nativeRenderRecording(
+                input = input,
+                output = output,
+                format = format.ordinal,
+                bitrateKbps = bitrateKbps,
+                voip = voip,
+                voiceIsolation = dsp.voiceIsolation,
+                echoCancellation = dsp.echoCancellation,
+                autoGain = dsp.autoGain,
+                rawBypass = dsp.rawBypass,
+                vadThreshold = dsp.vadThreshold,
+                aecTailMs = dsp.aecTailMs,
+                agcTargetDb = dsp.agcTargetDb,
+                noiseSuppression = dsp.noiseSuppression,
+            )
+        }.getOrNull()
+    }
+
     private fun guarded(block: () -> Boolean): Boolean =
         if (loaded) runCatching(block).getOrDefault(false) else false
 
@@ -242,7 +316,32 @@ object NativeEngine {
     @JvmStatic
     external fun nativeGetAudioDiagnostics(): String
 
+    /** {valid, durationMs, sampleRate, channels, bitrateKbps, formatOrdinal} */
+    @JvmStatic
+    external fun nativeProbeRecording(path: String): LongArray
+
+    @JvmStatic
+    external fun nativeAnalyseRecording(path: String, buckets: Int): FloatArray
+
+    @JvmStatic
+    external fun nativeRenderRecording(
+        input: String,
+        output: String,
+        format: Int,
+        bitrateKbps: Int,
+        voip: Boolean,
+        voiceIsolation: Boolean,
+        echoCancellation: Boolean,
+        autoGain: Boolean,
+        rawBypass: Boolean,
+        vadThreshold: Float,
+        aecTailMs: Int,
+        agcTargetDb: Float,
+        noiseSuppression: Float,
+    ): String
+
     private const val UNAVAILABLE = "unavailable"
+    private const val DEFAULT_PEAK_BUCKETS = 96
     private const val FALLBACK_SAMPLE_RATE = 48_000
     private const val FALLBACK_FRAME_SIZE = 480
 }

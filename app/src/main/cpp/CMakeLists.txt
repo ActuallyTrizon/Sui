@@ -28,6 +28,7 @@ find_package(Threads REQUIRED)
 add_library(sui_dsp STATIC
     sui_dsp/src/dsp_tuning.cpp
     sui_dsp/src/dsp_chain.cpp
+    sui_dsp/src/media_io.cpp
     sui_dsp/src/ogg_muxer.cpp
     sui_dsp/src/recording_pipeline.cpp
 )
