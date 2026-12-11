@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.sui.recorder.core.data.RecordingMetadataStore
 import com.sui.recorder.core.data.SettingsRepository
+import com.sui.recorder.core.library.toTags
 import com.sui.recorder.core.model.DspSettings
 import com.sui.recorder.core.model.VisualizerStyle
 import com.sui.recorder.core.mode.ModeManager
@@ -24,6 +26,7 @@ class RecorderViewModel(
     private val settingsRepository: SettingsRepository,
     private val modeManager: ModeManager,
     private val recordingController: RecordingController,
+    private val metadataStore: RecordingMetadataStore,
 ) : ViewModel() {
 
     val dsp: StateFlow<DspSettings> = settingsRepository.settings
@@ -81,9 +84,10 @@ class RecorderViewModel(
                 current.copy(dsp = next)
             }
             applied?.let { dsp ->
-                if (recordingController.state.value is RecordingState.Active) {
-                    NativeEngine.setDspConfig(dsp)
-                }
+                val active = recordingController.state.value as? RecordingState.Active ?: return@launch
+                NativeEngine.setDspConfig(dsp)
+                // Keep the take's DSP tags truthful when a toggle changes mid-session.
+                metadataStore.saveTags(active.filePath, dsp.toTags().map { it.token })
             }
         }
     }
@@ -97,6 +101,7 @@ class RecorderViewModel(
                     settingsRepository = container.settingsRepository,
                     modeManager = container.modeManager,
                     recordingController = container.recordingController,
+                    metadataStore = container.recordingMetadataStore,
                 )
             }
         }

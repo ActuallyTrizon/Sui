@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import com.sui.recorder.MainActivity
 import com.sui.recorder.R
 import com.sui.recorder.SuiApplication
+import com.sui.recorder.core.library.toTags
 import com.sui.recorder.core.model.OpusApplication
 import com.sui.recorder.core.model.OutputFormat
 import com.sui.recorder.core.nativebridge.CapturePreset
@@ -67,6 +68,7 @@ class RecordingForegroundService : Service() {
     private var pausedAtMillis: Long = 0L
     private var pausedTotalMillis: Long = 0L
     private var paused: Boolean = false
+    private var bookmarkCount: Int = 0
 
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -82,6 +84,7 @@ class RecordingForegroundService : Service() {
             ACTION_START -> beginSession()
             ACTION_PAUSE -> setPaused(true)
             ACTION_RESUME -> setPaused(false)
+            ACTION_BOOKMARK -> addBookmark()
             ACTION_STOP -> endSession()
             else -> if (filePath == null) stopSelf()
         }
@@ -156,9 +159,34 @@ class RecordingForegroundService : Service() {
             pausedAtMillis = 0L
             paused = false
 
+            bookmarkCount = 0
+            // Tags describe the graph the take was captured with; the recorder
+            // screen keeps them current if a toggle changes mid-session.
+            container.recordingMetadataStore.saveTags(
+                destination.absolutePath,
+                settings.dsp.toTags().map { it.token },
+            )
+
             acquireWakeLock()
             publishActive()
             startTicker()
+        }
+    }
+
+    /**
+     * Drops a marker at the current position.
+     *
+     * Bookmarks are stored per file rather than in the session state: the player
+     * reads the same store, so a marker taken while recording is immediately
+     * jumpable once the take is saved.
+     */
+    private fun addBookmark() {
+        val path = filePath ?: return
+        val position = elapsedMillis()
+        scope.launch {
+            container.recordingMetadataStore.addBookmark(path, position)
+            bookmarkCount += 1
+            updateNotification()
         }
     }
 
@@ -300,6 +328,11 @@ class RecordingForegroundService : Service() {
         )
         builder.addAction(
             0,
+            getString(R.string.recording_bookmark),
+            servicePendingIntent(ACTION_BOOKMARK, 3),
+        )
+        builder.addAction(
+            0,
             getString(R.string.recording_stop),
             servicePendingIntent(ACTION_STOP, 2),
         )
@@ -317,10 +350,15 @@ class RecordingForegroundService : Service() {
     }
 
     private fun updateNotification() {
-        val text = getString(
-            if (paused) R.string.recording_state_paused else R.string.recording_state_active,
-            formatDuration(elapsedMillis()),
-        )
+        val elapsed = formatDuration(elapsedMillis())
+        val text = if (bookmarkCount > 0) {
+            getString(R.string.recording_state_with_bookmarks, elapsed, bookmarkCount)
+        } else {
+            getString(
+                if (paused) R.string.recording_state_paused else R.string.recording_state_active,
+                elapsed,
+            )
+        }
         runCatching {
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification(text))
         }
@@ -380,6 +418,7 @@ class RecordingForegroundService : Service() {
         const val ACTION_START = "com.sui.recorder.action.START"
         const val ACTION_PAUSE = "com.sui.recorder.action.PAUSE"
         const val ACTION_RESUME = "com.sui.recorder.action.RESUME"
+        const val ACTION_BOOKMARK = "com.sui.recorder.action.BOOKMARK"
         const val ACTION_STOP = "com.sui.recorder.action.STOP"
 
         private const val CHANNEL_ID = "recording"

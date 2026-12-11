@@ -55,6 +55,18 @@
             android:foregroundServiceType="microphone"
             android:stopWithTask="false" />
 
+        <!-- Shares a recording through ACTION_SEND. Exposes only the recordings
+             folder (see res/xml/file_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Required so Shizuku can hand us the privileged binder. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
