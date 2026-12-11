@@ -232,3 +232,10 @@ modules (foundation-layout, animation, ui, ui-tooling) declare `minCompileMinorS
 `minCompileSdk=37`, so compiling against android-37.0 is rejected. `compileSdkMinor` is now 1 and
 CI installs `platforms;android-37.1`. The native/CMake stage is still unexercised: no run has yet
 reached `externalNativeBuildDebug`.
+
+The following run (48535503467) cleared the AAR metadata check and failed further into the build
+after 43 s, but its raw log could not be read: every request to
+`results-receiver.actions.githubusercontent.com` timed out from the development machine while other
+GitHub hosts answered. The workflow now tees Gradle's output to `gradle-build.log` and, on failure,
+re-emits the key error lines as annotations and uploads the file as the `gradle-build-log` artifact,
+so a build error is visible without that log host.

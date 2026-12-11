@@ -74,7 +74,27 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --parallel --stacktrace assembleDebug
+          ./gradlew --no-daemon --parallel --stacktrace assembleDebug 2>&1 | tee gradle-build.log
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          # Downloading the raw Actions log is blocked on some networks, so the
+          # interesting lines are also emitted as annotations, which stay readable
+          # through the REST API.
+          test -f gradle-build.log || exit 0
+          grep -nE "^(e: |FAILURE:|BUILD FAILED|\* What went wrong|Execution failed|Caused by:|CMake Error|ninja: error|> Task .* FAILED)" gradle-build.log \
+            | head -8 | while IFS= read -r line; do
+              echo "::error title=Gradle::${line}"
+            done
+
+      - name: Upload Gradle log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gradle-build-log
+          path: gradle-build.log
+          retention-days: 7
 
       - name: Upload debug APK
         if: success()
