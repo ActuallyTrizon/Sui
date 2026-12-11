@@ -69,7 +69,7 @@ fun SuiApp(
                 .padding(innerPadding),
         ) {
             composable(SuiDestination.Recorder.route) { RecorderScreen(container = container) }
-            composable(SuiDestination.Library.route) { LibraryScreen() }
+            composable(SuiDestination.Library.route) { LibraryScreen(container = container) }
             composable(SuiDestination.Settings.route) { SettingsScreen(container = container) }
         }
     }
