@@ -245,3 +245,12 @@ Reading that run took six attempts: requests to `results-receiver.actions.github
 timed out while every other GitHub host answered. The workflow now tees Gradle's output to
 `gradle-build.log` and, on failure, re-emits the key error lines as annotations and uploads the file
 as the `gradle-build-log` artifact, so a build error stays readable from the API alone.
+
+Run 48704548001 confirmed the RNNoise repin: `configureCMakeDebug[arm64-v8a]` passed. It then failed
+at `:app:processDebugResources` with `AAPT: error: unexpected element <queries> found in
+<manifest><application>` — the Shizuku package visibility block was inside `<application>`, where
+AAPT does not allow it. `<queries>` now sits at manifest level, which is what the manifest merger
+and the runtime package lookup both expect. That run also exposed a flaw in the new CI diagnostics:
+the default runner shell is `bash -e` without `pipefail`, so `| tee` swallowed Gradle's exit status,
+the build step reported success and the upload step then found no APK. The step now sets
+`pipefail`, so a failing build fails the step and its errors reach the annotations.

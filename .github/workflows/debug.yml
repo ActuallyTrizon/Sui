@@ -74,6 +74,9 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
+          # tee would otherwise mask Gradle's exit status: the default runner
+          # shell is `bash -e` without pipefail.
+          set -o pipefail
           ./gradlew --no-daemon --parallel --stacktrace assembleDebug 2>&1 | tee gradle-build.log
 
       - name: Report build errors
