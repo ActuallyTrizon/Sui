@@ -103,6 +103,10 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
 
+    // Playback. Media3 decodes Ogg/Opus and WAV through the platform codecs and
+    // provides the time-stretching ExoPlayer needs for pitch-preserving speed.
+    implementation(libs.androidx.media3.exoplayer)
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
