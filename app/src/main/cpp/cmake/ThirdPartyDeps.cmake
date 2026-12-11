@@ -28,11 +28,11 @@ set(SUI_THIRD_PARTY_DIR "${CMAKE_CURRENT_LIST_DIR}/../third_party"
 set(SUI_OBOE_REV    "b15f5e39c01a7ada306d959e5129620b145fb8b4") # 1.9.3
 set(SUI_OPUS_REV    "ddbe48383984d56acd9e1ab6a090c54ca6b735a6") # v1.5.2
 set(SUI_SPEEXDSP_REV "7a158783df74efe7c2d1c6ee8363c1e695c71226")
-# RNNoise is pinned to a master commit rather than the v0.2 tag: the tagged
-# tarball ships neither its NEON support header nor the generated model data
-# (rnnoise_data.c) that rnn.h requires, so it cannot be built as published. This
-# revision carries the trained weights in-tree and needs no code generation.
-set(SUI_RNNOISE_REV "70f1d256acd4b34a572f999a05c87bf00b67730d")
+# RNNoise is pinned to v0.1.1 on purpose: v0.2 and later are the LPCNet-style
+# rewrite (nnet.c / rnnoise_tables.c / vec_*.h) whose source set does not match
+# the weights-in-tree layout below, and v0.1.1 is the tree the DSP graph was
+# tuned against.
+set(SUI_RNNOISE_REV "6cbfd53eb348a8d394e0757b4025c6ded34eb2b6") # v0.1.1
 
 # sui_obtain_source(<out-var> <name> <github-owner/repo> <rev>)
 #

@@ -207,9 +207,11 @@ orphaned session).
 
 **Not verified:** Compose UI rendering, Kotlin compilation, AAPT resource linking, the
 `assembleDebug` gate itself, arm64-v8a NDK compilation, Oboe stream behaviour on a device, and
-Shizuku runtime behaviour. The Gradle, Compose and Oboe layers are written against stable APIs but
-have not been compiled in this sandbox — treat the first CI run as the real gate. The foreground
-service, notification actions, permission flow and wake-lock behaviour have never run on a device.
+Shizuku runtime behaviour. Kotlin now compiles on CI, but no native source has been through the NDK
+toolchain: `engine/oboe_audio_io.cpp` and `sui_jni.cpp` have only been syntax-checked on the host
+against the Oboe 1.9.3 headers and a JNI shim, so the first NDK compile and link is still the real
+gate. The foreground service, notification actions, permission flow and wake-lock behaviour have
+never run on a device.
 
 **CI iteration (2026-12-09/10)** — the first GitHub Actions run (`logs_130406550438`) reached
 Gradle 9.9.3 with JDK 21 and the pinned SDK packages, then failed during plugin application:
@@ -230,12 +232,16 @@ without importing it. Both are fixed, and the next run (48532803053) reached
 That run then failed earlier in the task graph, at `:app:checkDebugAarMetadata`: the Compose 1.13.x
 modules (foundation-layout, animation, ui, ui-tooling) declare `minCompileMinorSdk=1` as well as
 `minCompileSdk=37`, so compiling against android-37.0 is rejected. `compileSdkMinor` is now 1 and
-CI installs `platforms;android-37.1`. The native/CMake stage is still unexercised: no run has yet
-reached `externalNativeBuildDebug`.
+CI installs `platforms;android-37.1`.
 
-The following run (48535503467) cleared the AAR metadata check and failed further into the build
-after 43 s, but its raw log could not be read: every request to
-`results-receiver.actions.githubusercontent.com` timed out from the development machine while other
-GitHub hosts answered. The workflow now tees Gradle's output to `gradle-build.log` and, on failure,
-re-emits the key error lines as annotations and uploads the file as the `gradle-build-log` artifact,
-so a build error is visible without that log host.
+The following run (48535503467) cleared the AAR metadata check and reached the native build, so
+CMake is now exercised: libopus and SpeexDSP configure, and RNNoise stopped it with `Cannot find
+source file: .../rnnoise-src/src/rnn_data.c`. The pin was a 2025 master commit — the LPCNet-style
+rewrite (`nnet.c`, `rnnoise_tables.c`, no trained weights in tree) — while `sui_rnnoise`'s source
+list, and the tree the DSP graph was host-tested against, are the pre-rewrite layout. RNNoise is now
+pinned to v0.1.1 (`6cbfd53`), whose archive contains exactly those seven files.
+
+Reading that run took six attempts: requests to `results-receiver.actions.githubusercontent.com`
+timed out while every other GitHub host answered. The workflow now tees Gradle's output to
+`gradle-build.log` and, on failure, re-emits the key error lines as annotations and uploads the file
+as the `gradle-build-log` artifact, so a build error stays readable from the API alone.
