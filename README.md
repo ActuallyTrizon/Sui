@@ -9,11 +9,11 @@ the knobs that stock apps hide: AEC tail length, AGC target, VAD threshold, Opus
 application mode, input routing, and a choice between plain **Base Mode** and elevated
 **Shizuku Mode**.
 
-> **Status: Phase 3 complete.** Sui records: a microphone foreground service drives the native
-> engine, the recorder screen has working record / pause / resume / stop with a live level
-> visualizer, and the native DSP chain and Ogg/Opus writer are verified on a host toolchain by
-> end-to-end decode tests. The library and player arrive in Phase 4. See
-> [PROGRESS.md](PROGRESS.md).
+> **Status: 0.1.0 complete.** Sui records through a microphone foreground service, indexes the
+> takes it writes, plays them back with waveform seeking, bookmarks and an A-B loop, re-renders WAV
+> takes offline through the same DSP graph, and shares or exports them. The DSP chain and the media
+> layer are verified by host harnesses that encode and decode real Ogg/Opus files; CI builds and
+> uploads the debug APK. See [PROGRESS.md](PROGRESS.md).
 
 ## Features
 
@@ -55,7 +55,9 @@ cd sui
 ./gradlew assembleDebug
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`.
+The APK lands in `app/build/outputs/apk/debug/`. CI runs the same command on every push
+(`.github/workflows/debug.yml`, JDK 21, API 37.1, NDK 27, all three ABIs) and uploads the
+`app-debug.apk` artifact.
 
 The native libraries (`oboe`, `opus`, `speexdsp`, `rnnoise`) are fetched at configure time from
 immutable pinned revisions — see `app/src/main/cpp/cmake/ThirdPartyDeps.cmake`. For an offline or
@@ -73,8 +75,8 @@ cmake --build build/host
 
 ```
 ┌──────────────────────────── Jetpack Compose (M3) ───────────────────────────┐
-│  Recorder            Library             Settings                          │
-│  RecorderViewModel   (Phase 4)           SettingsViewModel                 │
+│  Recorder            Library + Player    Settings                          │
+│  RecorderViewModel   LibraryViewModel    SettingsViewModel                 │
 └───────────────┬──────────────────────────────────┬────────────────────────┘
                 │ StateFlow (unidirectional)       │
         ┌───────▼────────┐                 ┌───────▼─────────┐
@@ -93,6 +95,15 @@ cmake --build build/host
 │        │                                                                    │
 │        ▼                                                                    │
 │  SpeexDSP AEC ─▶ RNNoise ─▶ SpeexDSP AGC ─▶ libopus ─▶ writer thread ─▶ Ogg │
+│                                                                             │
+│  media_io: probe ─▶ peak envelope ─▶ offline re-render (WAV ─▶ DSP ─▶ Opus) │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+  ▲
+┌─┴────────────────────── Kotlin media path ──────────────────────────────────┐
+│ RecordingLibrary    scan folder ─▶ native probe ─▶ native peak envelope     │
+│ PlaybackController  Media3/ExoPlayer: seek · 0.5x–2.0x · A-B loop · marks   │
+│ RecordingExporter   FileProvider share · SAF export                         │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -107,16 +118,39 @@ app/src/main/
 ├── cpp/                     C++17 native engine
 │   ├── cmake/               pinned third-party glue
 │   ├── engine/              Oboe input + monitor output streams (Android only)
-│   ├── sui_dsp/             portable DSP core (host-buildable)
+│   ├── sui_dsp/             portable DSP core + media I/O (host-buildable)
 │   └── sui_jni.cpp          JNI registration
 ├── java/com/sui/recorder/
-│   ├── core/                model, DataStore, mode manager, JNI bridge
+│   ├── core/                model, DataStore, library index, playback, JNI bridge
 │   ├── di/                  manual dependency container
 │   ├── feature/             recorder, library, settings
 │   ├── navigation/          destinations + nav host
 │   └── ui/                  theme and shared components
 └── res/                     resources
 ```
+
+## Where recordings live
+
+Takes are written to the app's own external Music folder
+(`Android/data/com.sui.recorder/files/Music/Sui`), which needs no storage permission and is visible
+over MTP or adb. The Library tab indexes that folder in place, so a file copied in or deleted there
+shows up on the next refresh. Share hands out a `FileProvider` URI; Export writes a copy wherever
+the user points the Storage Access Framework. Sui never writes into the shared music collection
+without that explicit choice.
+
+Bookmarks and the DSP tags shown in the list live in DataStore, keyed by absolute path: they travel
+with the app rather than with the file.
+
+## Known limits
+
+- Opus playback uses the platform decoder (present on Android 10+ and on many older devices); WAV
+  always plays.
+- Offline re-render accepts 48 kHz WAV input — what Sui itself records — and refuses anything else
+  instead of resampling silently.
+- The A-B loop is enforced on a 100 ms tick, so the B point can overshoot by up to one tick.
+- Waveform peaks are recomputed each time the Library opens; there is no on-disk envelope cache yet.
+- Input routing (bottom/top mic, Bluetooth, wired) is exposed in settings but the service still asks
+  Oboe for `VoiceRecognition`.
 
 ## Third-party licenses
 

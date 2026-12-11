@@ -41,7 +41,21 @@ Living status file. Updated after every completed task.
 - [x] Runtime permissions: `RECORD_AUDIO` plus `POST_NOTIFICATIONS` on Android 13+
 - [x] Live visualizer fed by the native RMS meter at ~30 fps
 - [x] DSP toggles applied to the running graph without restarting the take
-- [ ] Phase 4 — player, offline post-processing, export/share
+## Phase 4 — Library, player, offline rendering
+
+- [x] Native media layer: header-only probe (Ogg/Opus and PCM WAV), waveform envelope from a
+      full decode, and an offline WAV -> DSP -> Opus/WAV renderer
+- [x] Host harness for that layer: 27 checks covering probe, peaks, the Opus round trip, the
+      RNNoise render path and the rejection cases
+- [x] Recording index over the recordings folder: duration, format, bitrate, sample rate, size
+- [x] Waveform previews in the list and a scrubbable playhead in the player
+- [x] Bookmarks stored per recording, added from the recording notification or the player
+- [x] DSP tags per take, kept current when a toggle changes mid-session
+- [x] Search, sort (newest / oldest / longest / name) and delete with confirmation
+- [x] Media3 playback: seek, 0.5x-2.0x with pitch preserved, bookmark jumps, A-B loop
+- [x] Offline re-render of a WAV take into the current encoding settings
+- [x] Share through FileProvider and export through SAF, with no storage permission
+- [x] README: build instructions, architecture diagram, Base vs Shizuku table
 
 ## Architecture notes
 
@@ -121,12 +135,30 @@ instead of recomposing the card.
 rather than encoded as silence, and the timer excludes them. The AEC/AGC adaptive state is reset
 on resume because it was trained on discarded audio.
 
+**Library index (Phase 4).** There is no database: the recordings folder is the index, and
+every refresh scans it, probes each container and decodes each file once for its peak envelope.
+One writer (the foreground service) means a stale index is impossible, and the cost is paid only
+when the Library tab opens. Bookmarks and DSP tags live in a second DataStore keyed by absolute
+path, because neither container has a portable place for them (Ogg `OpusTags` would cover Opus
+only, and a WAV `LIST` chunk would have to be patched into a file being streamed).
+
+**Playback (Phase 4).** Media3/ExoPlayer behind `PlaybackController`, one player for the process.
+Speed goes through `PlaybackParameters(speed, 1.0f)`, which time-stretches without shifting pitch;
+the A-B region is enforced by the 100 ms position ticker rather than by the player, so it behaves
+the same during scrubbing. Opus playback needs a platform Opus decoder (present on API 29+ and some
+older devices); WAV always works. Decoding through our own engine instead would remove that
+dependency at the cost of a second playback implementation.
+
+**Offline rendering (Phase 4).** `sui::render` reads a 48 kHz PCM WAV, re-blocks it into 480-sample
+frames, runs the same `DspChain` the live path uses and writes Opus/Ogg or WAV. It refuses other
+sample rates and Opus sources instead of silently resampling: the documented workflow is "clean up a
+raw WAV take", and every WAV Sui writes is already 48 kHz.
+
 ## Known issues / gaps
 
-- `./gradlew assembleDebug` has **not** been executed in the development sandbox (no JDK, no
-  Android SDK, no NDK). Native compilation and the DSP contracts were verified on a host
-  toolchain instead — see the verification log below. The Gradle/Kotlin layer is unverified
-  until the CI workflow (`.github/workflows/debug.yml`) has run green at least once.
+- `./gradlew assembleDebug` cannot run in the development sandbox (no JDK, no Android SDK, no
+  NDK), so the Gradle/Kotlin layer is gated by the CI workflow instead of by the author. That
+  workflow is green as of `b46304b` (run 48733999554) and uploads the debug APK.
 - The Oboe layer (`cpp/engine/`) is Android-only and therefore never *ran* here; it type-checks
   against the real Oboe 1.9.3 headers and the callback paths are exercised indirectly by the
   pipeline tests, but on-device stream behaviour is unproven until Phase 3.
@@ -135,24 +167,40 @@ on resume because it was trained on discarded audio.
 - AEC has no far-end signal unless monitoring is on, because Sui only knows what *it* plays. With
   monitoring off the reference is silence and the canceller passes audio through largely intact.
 - Pause drains and discards captured audio while keeping the file open; the resulting Opus stream
-  has a continuous timeline rather than a gap. Bookmark markers are not implemented yet.
+  has a continuous timeline rather than a gap. Bookmarks are stored per recording and can be added
+  while recording from the notification action.
 - WAV recording writes from the DSP thread (24-bit stereo frames do not fit the Opus packet bound),
   so a stalled filesystem can delay audio there; Opus is unaffected.
 - Material 3 *Expressive* is currently expressed through the shape/type scale and motion of
   standard M3 components. `MaterialExpressiveTheme` is not used yet to avoid an unverifiable
   experimental API in a build that cannot be compiled here.
 - Recordings are written to the app-specific external Music directory
-  (`Android/data/com.sui.recorder/files/Music/Sui`), not to the shared collection. MediaStore
-  publishing, indexing and deletion land with the library in Phase 4.
+  (`Android/data/com.sui.recorder/files/Music/Sui`), not to the shared collection. The library
+  indexes that folder, and export/share go through SAF and FileProvider; nothing is published into
+  `MediaStore` unless the user exports it there.
 - Input routing in settings (bottom/top mic, Bluetooth, wired) is not wired to Oboe presets yet;
   the service always asks for `VoiceRecognition`. Headphone monitoring exists in the engine but
   the recorder UI keeps it off until there is a control for it.
 - There is no crash recovery for an abandoned take: a process killed mid-recording leaves an Ogg
   stream without its EOS page. Scanning and repair belong to the library phase.
-- Library is an empty-state shell until the storage layer lands in Phase 4.
 - `SystemAudio` input is hidden unless Shizuku Mode is active and does not yet route anywhere.
 - No unit tests yet: the test dependency is wired, but tests cannot be executed in this
-  environment, and unverified tests are worse than none.
+  environment, and unverified tests are worse than none. The native side is covered by the host
+  harnesses instead.
+- Waveform peaks are recomputed on every library refresh, so a large library pays one decode per
+  file per visit. Persisting the envelope (or caching it next to the metadata) is the obvious next
+  step.
+- Bookmarks and DSP tags are keyed by absolute path: moving or renaming a recording outside Sui
+  detaches its notes. Moving the notes into the container (`OpusTags` for Opus) is the durable fix.
+- The A-B loop is enforced on the 100 ms position tick, so the B point can overshoot by up to one
+  tick. It also restarts from A rather than seeking sample-exactly.
+- Offline re-render accepts 48 kHz WAV only. Opus sources and other sample rates are refused with a
+  message instead of being resampled on the fly.
+- Opus playback depends on a platform Opus decoder (present on API 29+ and on some older devices).
+  WAV always plays; routing playback through the native decoder would remove the dependency but
+  means a second playback implementation.
+- Recording-time input routing (bottom/top mic, Bluetooth, wired) is still not wired to Oboe
+  presets; the service always asks for `VoiceRecognition`.
 
 ## Verification log
 
@@ -254,3 +302,15 @@ and the runtime package lookup both expect. That run also exposed a flaw in the 
 the default runner shell is `bash -e` without `pipefail`, so `| tee` swallowed Gradle's exit status,
 the build step reported success and the upload step then found no APK. The step now sets
 `pipefail`, so a failing build fails the step and its errors reach the annotations.
+
+That fix closed the loop: run 48733999554 (`b46304b`) is the first green run — Kotlin, AAPT
+resource linking, the arm64-v8a/armeabi-v7a/x86_64 CMake build and the APK upload all pass.
+
+**Phase 4 static verification (2026-12-11).** The new media layer was checked with a host harness
+(`media_io.cpp` compiled against the real libopus, RNNoise and SpeexDSP archives) that writes a
+440 Hz 48 kHz take, probes both WAV depths, builds a 64-bucket envelope, renders it to Ogg/Opus and
+WAV, decodes the Opus back to check duration and peaks, runs the RNNoise path, and asserts the
+rejection cases: 27 checks, all passing. `sui_jni.cpp` and `engine/oboe_audio_io.cpp` were
+syntax-checked against the Oboe 1.9.3 headers and the JNI shim, and the JNI signature strings were
+cross-checked against the Kotlin declarations. The Kotlin added in this phase has **not** been
+compiled: there is no JDK in this sandbox, so CI is the first compiler to see it.

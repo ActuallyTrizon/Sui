@@ -40,12 +40,10 @@
     <string name="library_empty_title">No recordings yet</string>
     <string name="library_empty_body">Captures you make with Sui show up here with their waveform, codec details and DSP tags.</string>
     <string name="library_search_hint">Search recordings</string>
-    <string name="library_sort_label">Sort</string>
     <string name="library_sort_newest">Newest</string>
     <string name="library_sort_oldest">Oldest</string>
     <string name="library_sort_longest">Longest</string>
     <string name="library_sort_name">Name</string>
-    <string name="library_unreadable">Unreadable file</string>
     <string name="library_meta">%1$s · %2$s · %3$d kbps · %4$d Hz</string>
     <string name="library_meta_unknown">%1$s · %2$s</string>
     <string name="library_actions">Recording actions</string>
@@ -68,7 +66,6 @@
     <string name="player_speed">Speed</string>
     <string name="player_speed_value">%1$s×</string>
     <string name="player_loop">A–B loop</string>
-    <string name="player_loop_set">A–B</string>
     <string name="player_loop_pending">A set — tap again to close the loop</string>
     <string name="player_loop_clear">Clear loop</string>
     <string name="player_bookmark_add">Add bookmark</string>
@@ -160,5 +157,5 @@
     <string name="cd_resume">Resume recording</string>
     <string name="cd_stop">Stop recording</string>
     <string name="cd_accent_swatch">Select accent color</string>
-    <string name="phase_note">Phase 1: theme engine, navigation and privilege mode are live. Capture and playback arrive in the next phases.</string>
+    <string name="phase_note">0.1.0 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
 </resources>
