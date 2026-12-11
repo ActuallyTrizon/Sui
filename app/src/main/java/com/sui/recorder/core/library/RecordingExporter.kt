@@ -65,6 +65,9 @@ class RecordingExporter(private val context: Context) {
             output.use { sink ->
                 source.inputStream().use { input -> input.copyTo(sink) }
             }
+            // `copyTo` returns the byte count; the caller only cares that the
+            // copy completed, so the block's value is deliberately discarded.
+            Unit
         }
     }
 }
