@@ -1,9 +1,11 @@
 package com.sui.recorder.core.playback
 
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.sui.recorder.core.library.RecordingEntry
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +53,9 @@ data class PlaybackState(
  * then time-stretches without shifting the voice, which is what "playback speed
  * with pitch preservation" means here.
  */
+// ExoPlayer itself is marked @UnstableApi; the surface used here (build,
+// prepare, seek, playback parameters) has been stable across media3 1.x.
+@OptIn(UnstableApi::class)
 class PlaybackController(context: Context) {
 
     private val appContext = context.applicationContext

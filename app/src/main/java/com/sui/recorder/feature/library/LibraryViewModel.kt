@@ -89,7 +89,9 @@ class LibraryViewModel(
     val bookmarks: StateFlow<List<Long>> = playback.state
         .map { it.entry?.path }
         .distinctUntilChanged()
-        .flatMapLatest { path -> if (path == null) flowOf(emptyList()) else metadata.bookmarks(path) }
+        .flatMapLatest { path ->
+            if (path == null) flowOf(emptyList<Long>()) else metadata.bookmarks(path)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
