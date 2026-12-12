@@ -5,7 +5,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
@@ -78,7 +77,7 @@ class RecordingMetadataStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    private fun bookmarkKey(path: String) = longPreferencesKey("bookmarks:$path")
+    private fun bookmarkKey(path: String) = stringPreferencesKey("bookmarks:$path")
 
     private fun tagKey(path: String) = stringPreferencesKey("tags:$path")
 
