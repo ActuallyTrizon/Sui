@@ -156,14 +156,33 @@ add_subdirectory("${SUI_APM_SRC}" "${CMAKE_BINARY_DIR}/third_party/webrtc_apm" E
 target_include_directories(webrtc_apm_wrapper PUBLIC "${SUI_ABSEIL_SRC}")
 
 # ---------------------------------------------------------------------------
-# libogg - upstream CMake works but installs config modules; build the two
-# translation units directly instead so nothing leaks into the APK build.
+# libogg - upstream releases ship config_types.h as a configure template. Generate
+# the Android/Linux form locally, then build only the two translation units.
 # ---------------------------------------------------------------------------
+set(_sui_ogg_config_dir "${CMAKE_BINARY_DIR}/third_party/ogg/include/ogg")
+file(MAKE_DIRECTORY "${_sui_ogg_config_dir}")
+set(INCLUDE_INTTYPES_H 1)
+set(INCLUDE_STDINT_H 1)
+set(INCLUDE_SYS_TYPES_H 1)
+set(SIZE16 int16_t)
+set(USIZE16 uint16_t)
+set(SIZE32 int32_t)
+set(USIZE32 uint32_t)
+set(SIZE64 int64_t)
+set(USIZE64 uint64_t)
+configure_file(
+    "${SUI_OGG_SRC}/include/ogg/config_types.h.in"
+    "${_sui_ogg_config_dir}/config_types.h"
+    @ONLY
+)
 add_library(sui_ogg STATIC
     "${SUI_OGG_SRC}/src/bitwise.c"
     "${SUI_OGG_SRC}/src/framing.c"
 )
-target_include_directories(sui_ogg PUBLIC "${SUI_OGG_SRC}/include")
+target_include_directories(sui_ogg PUBLIC
+    "${SUI_OGG_SRC}/include"
+    "${CMAKE_BINARY_DIR}/third_party/ogg/include"
+)
 
 # ---------------------------------------------------------------------------
 # opusfile - autotools only, and the HTTP layer is not needed for local files.
