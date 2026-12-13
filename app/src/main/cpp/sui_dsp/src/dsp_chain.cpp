@@ -5,11 +5,13 @@
 #include <cstring>
 
 #include <rnnoise.h>
-#include <speex/speex_echo.h>
-#include <speex/speex_preprocess.h>
+#include <modules/audio_processing/include/audio_processing.h>
 
 namespace sui {
 namespace {
+
+constexpr float kInt16ToFloat = 1.0f / 32768.0f;
+constexpr float kFloatToInt16 = 32768.0f;
 
 std::int16_t toInt16(float value) noexcept {
     if (value > 32767.0f) return 32767;
@@ -19,19 +21,18 @@ std::int16_t toInt16(float value) noexcept {
     return static_cast<std::int16_t>(std::lround(value));
 }
 
-/// SpeexDSP expresses the AGC target as a linear amplitude against full scale,
-/// while the UI speaks dBFS.
-int agcTargetLinear(float targetDb) noexcept {
-    const float linear = 32767.0f * std::pow(10.0f, targetDb / 20.0f);
-    if (linear < 1.0f) return 1;
-    if (linear > 32767.0f) return 32767;
-    return static_cast<int>(linear);
-}
-
-void ctlInt(SpeexPreprocessState_* state, int request, int value) {
-    // SpeexDSP dereferences this pointer unconditionally; passing null is a
-    // segfault, not a no-op.
-    speex_preprocess_ctl(state, request, &value);
+/// Creates an AudioProcessing instance and applies `config` to it.
+/// Returns null when the module cannot start, which the caller treats as
+/// "this stage is off" rather than a fatal error.
+webrtc::AudioProcessing* makeApm(const webrtc::AudioProcessing::Config& config) noexcept {
+    webrtc::AudioProcessing* apm = webrtc::AudioProcessingBuilder().Create();
+    if (apm == nullptr) return nullptr;
+    apm->ApplyConfig(config);
+    if (apm->Initialize() != 0) {
+        apm->Release();
+        return nullptr;
+    }
+    return apm;
 }
 
 } // namespace
@@ -60,9 +61,9 @@ void DspChain::applyPendingTuning() noexcept {
         tuningDirty_ = false;
     }
 
-    // Rebuilding is the only way to change the AEC tail length, and it also
-    // picks up stage toggles. It allocates, so it happens here on the worker
-    // thread between frames, never in Oboe's callback.
+    // Rebuilding is the only way to change the echo canceller's tail length, and
+    // it also picks up stage toggles. It allocates, so it happens here on the
+    // worker thread between frames, never in Oboe's callback.
     releaseStages();
     active_ = next;
     gateGain_ = 1.0f;
@@ -75,27 +76,36 @@ bool DspChain::buildStages(const DspTuning& tuning) noexcept {
         return true;
     }
 
-    if (tuning.echoCancellation) {
-        echo_ = speex_echo_state_init(kFrameSize, aecFilterLengthSamples(tuning));
-        if (echo_ == nullptr) return false;
-        int rate = kSampleRate;
-        speex_echo_ctl(echo_, SPEEX_ECHO_SET_SAMPLING_RATE, &rate);
+    // --- HPF + AEC3 -------------------------------------------------------
+    {
+        webrtc::AudioProcessing::Config config;
+        config.pipeline.maximum_internal_processing_rate = kSampleRate;
+        // 80 Hz high pass: removes handling noise and wind rumble without
+        // touching the voice band.
+        config.high_pass_filter.enabled = true;
+        config.echo_canceller.enabled = tuning.echoCancellation;
+        // Full (AEC3) rather than mobile mode: the tail is short and the CPU
+        // budget of a recorder allows the better canceller.
+        config.echo_canceller.mobile_mode = false;
+        captureApm_ = makeApm(config);
     }
 
+    // --- AGC2 -------------------------------------------------------------
     if (tuning.autoGain) {
-        preprocess_ = speex_preprocess_state_init(kFrameSize, kSampleRate);
-        if (preprocess_ == nullptr) return false;
-        ctlInt(preprocess_, SPEEX_PREPROCESS_SET_AGC, 1);
-        ctlInt(preprocess_, SPEEX_PREPROCESS_SET_AGC_TARGET, agcTargetLinear(tuning.agcTargetDb));
-        // RNNoise owns noise suppression; leaving Speex's own denoiser on would
-        // stack two noise estimators and hollow out the signal.
-        ctlInt(preprocess_, SPEEX_PREPROCESS_SET_DENOISE, 0);
-        ctlInt(preprocess_, SPEEX_PREPROCESS_SET_DEREVERB, 0);
-        if (echo_ != nullptr) {
-            speex_preprocess_ctl(preprocess_, SPEEX_PREPROCESS_SET_ECHO_STATE, echo_);
-        }
+        webrtc::AudioProcessing::Config config;
+        config.pipeline.maximum_internal_processing_rate = kSampleRate;
+        config.gain_controller2.enabled = true;
+        config.gain_controller2.adaptive_digital.enabled = true;
+        config.gain_controller2.adaptive_digital.use_saturation_protector = true;
+        config.gain_controller2.adaptive_digital.max_output_noise_level_dbfs = -50.0f;
+        // The UI speaks "target level in dBFS" (<= 0). AGC2 has no target level
+        // knob in this module; the makeup gain is what moves the signal towards
+        // that target.
+        config.gain_controller2.fixed_digital.gain_db = -tuning.agcTargetDb;
+        gainApm_ = makeApm(config);
     }
 
+    // --- RNNoise ----------------------------------------------------------
     if (tuning.voiceIsolation) {
         denoise_ = rnnoise_create(nullptr);
         if (denoise_ == nullptr) return false;
@@ -105,13 +115,13 @@ bool DspChain::buildStages(const DspTuning& tuning) noexcept {
 }
 
 void DspChain::releaseStages() noexcept {
-    if (preprocess_ != nullptr) {
-        speex_preprocess_state_destroy(preprocess_);
-        preprocess_ = nullptr;
+    if (gainApm_ != nullptr) {
+        gainApm_->Release();
+        gainApm_ = nullptr;
     }
-    if (echo_ != nullptr) {
-        speex_echo_state_destroy(echo_);
-        echo_ = nullptr;
+    if (captureApm_ != nullptr) {
+        captureApm_->Release();
+        captureApm_ = nullptr;
     }
     if (denoise_ != nullptr) {
         rnnoise_destroy(denoise_);
@@ -141,59 +151,72 @@ float DspChain::process(std::int16_t* frame, const std::int16_t* farEnd) noexcep
         return 0.0f;
     }
 
-    const std::int16_t* source = frame;
-
-    if (echo_ != nullptr) {
-        if (farEnd != nullptr) {
-            std::memcpy(reference_, farEnd, sizeof(reference_));
-        } else {
-            std::memset(reference_, 0, sizeof(reference_));
-        }
-        speex_echo_cancellation(echo_, frame, reference_, aecOut_);
-        source = aecOut_;
+    for (int i = 0; i < kFrameSize; ++i) {
+        normalized_[i] = static_cast<float>(frame[i]) * kInt16ToFloat;
     }
 
-    float vad = 0.0f;
-    const bool denoiseEnabled = denoise_ != nullptr;
+    // --- HPF + AEC3 -------------------------------------------------------
+    if (captureApm_ != nullptr) {
+        const webrtc::StreamConfig config(kSampleRate, 1);
+        float* capture[1] = {normalized_};
 
-    if (denoiseEnabled) {
+        if (active_.echoCancellation) {
+            if (farEnd != nullptr) {
+                for (int i = 0; i < kFrameSize; ++i) {
+                    render_[i] = static_cast<float>(farEnd[i]) * kInt16ToFloat;
+                }
+            } else {
+                std::memset(render_, 0, sizeof(render_));
+            }
+            float* render[1] = {render_};
+            captureApm_->ProcessReverseStream(render, config, config, render);
+        }
+
+        captureApm_->ProcessStream(capture, config, config, capture);
+    }
+
+    // --- RNNoise + wet/dry blend -----------------------------------------
+    float vad = 0.0f;
+    if (denoise_ != nullptr) {
         for (int i = 0; i < kFrameSize; ++i) {
-            denoiseInput_[i] = static_cast<float>(source[i]);
+            denoiseInput_[i] = normalized_[i] * kFloatToInt16;
         }
         vad = rnnoise_process_frame(denoise_, denoiseOutput_, denoiseInput_);
 
-        // Wet/dry blend against the pre-denoise signal.
         const float wet = active_.noiseSuppression;
         const float dry = 1.0f - wet;
         for (int i = 0; i < kFrameSize; ++i) {
-            const float mixed = dry * static_cast<float>(source[i]) + wet * denoiseOutput_[i];
-            frame[i] = toInt16(mixed);
+            const float cleaned = denoiseOutput_[i] * kInt16ToFloat;
+            normalized_[i] = dry * normalized_[i] + wet * cleaned;
         }
-    } else if (source != frame) {
-        std::memcpy(frame, source, sizeof(std::int16_t) * kFrameSize);
     }
 
     // --- VAD gate ---------------------------------------------------------
     // A hard mute at the threshold clicks audibly, so the gate is smoothed: it
     // opens quickly and closes slowly, which reads as silence without the
     // pumping artefacts of a per-frame switch.
-    if (denoiseEnabled) {
+    if (denoise_ != nullptr) {
         const float target = vad >= active_.vadThreshold ? 1.0f : 0.0f;
         const float coeff = target > gateGain_ ? 0.6f : 0.15f;
         gateGain_ += (target - gateGain_) * coeff;
         if (gateGain_ < 0.999f) {
             for (int i = 0; i < kFrameSize; ++i) {
-                frame[i] = toInt16(static_cast<float>(frame[i]) * gateGain_);
+                normalized_[i] *= gateGain_;
             }
         }
     } else {
         gateGain_ = 1.0f;
     }
 
-    // --- AGC --------------------------------------------------------------
-    if (preprocess_ != nullptr) {
-        const int speexVad = speex_preprocess_run(preprocess_, frame);
-        if (!denoiseEnabled) vad = speexVad != 0 ? 1.0f : 0.0f;
+    // --- AGC2 -------------------------------------------------------------
+    if (gainApm_ != nullptr) {
+        const webrtc::StreamConfig config(kSampleRate, 1);
+        float* capture[1] = {normalized_};
+        gainApm_->ProcessStream(capture, config, config, capture);
+    }
+
+    for (int i = 0; i < kFrameSize; ++i) {
+        frame[i] = toInt16(normalized_[i] * kFloatToInt16);
     }
 
     lastVad_ = vad;

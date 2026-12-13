@@ -3,6 +3,7 @@ plugins {
     // Kotlin itself comes from AGP 9's built-in Kotlin support; only the Compose
     // compiler plugin is applied on top of it.
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -21,8 +22,8 @@ android {
         applicationId = "com.sui.recorder"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         vectorDrawables { useSupportLibrary = true }
 
@@ -105,7 +106,12 @@ dependencies {
 
     // Playback. Media3 decodes Ogg/Opus and WAV through the platform codecs and
     // provides the time-stretching ExoPlayer needs for pitch-preserving speed.
+    // v0.2.0 replaces it with the native Oboe + opusfile engine in Phase 2.
     implementation(libs.androidx.media3.exoplayer)
+
+    // Reactive storage: the library index, tags and bookmarks.
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

@@ -6,7 +6,7 @@ namespace sui {
 
 // ---------------------------------------------------------------------------
 // Hard DSP contract. These are not preferences: every stage in the native graph
-// (RNNoise, SpeexDSP AEC/AGC, Opus) is configured for this clock and frame.
+// (WebRTC APM, RNNoise, Opus) is configured for this clock and frame.
 // ---------------------------------------------------------------------------
 inline constexpr int kSampleRate = 48000;
 inline constexpr int kFrameMs = 10;
@@ -43,8 +43,8 @@ inline constexpr float kNoiseSuppressionMax = 1.0f;
  */
 struct DspTuning {
     bool voiceIsolation = true;   // RNNoise
-    bool echoCancellation = false; // SpeexDSP MDF
-    bool autoGain = false;         // SpeexDSP AGC
+    bool echoCancellation = false; // WebRTC AEC3
+    bool autoGain = false;         // WebRTC AGC2
     bool rawBypass = false;        // pass audio through untouched
 
     /// VAD probability below which RNNoise output is treated as silence.

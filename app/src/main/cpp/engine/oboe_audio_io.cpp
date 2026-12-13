@@ -5,7 +5,6 @@
 #include <cstring>
 
 #include <android/log.h>
-#include <speex/speex_resampler.h>
 
 namespace sui {
 namespace {
@@ -84,7 +83,6 @@ void OboeAudioIO::closeLocked() {
         output_->close();
         output_.reset();
     }
-    releaseResamplerLocked();
     deviceRate_ = 0;
 }
 
@@ -96,6 +94,9 @@ bool OboeAudioIO::openInputLocked() {
         ->setFormat(oboe::AudioFormat::I16)
         ->setChannelCount(oboe::ChannelCount::Mono)
         ->setSampleRate(kSampleRate)
+        // The graph is hard-wired to 48 kHz, so let AAudio do the rate
+        // conversion when the device runs at 44.1 kHz instead.
+        ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
         // The DSP graph does its own voice processing, so ask the platform for an
         // unprocessed capture path where one exists. VoiceRecognition is the
         // closest preset that does not enable the vendor AGC/AEC.
@@ -114,8 +115,8 @@ bool OboeAudioIO::openInputLocked() {
     deviceChannels_ = std::max(1, input_->getChannelCount());
     deviceFloat_ = input_->getFormat() == oboe::AudioFormat::Float;
 
-    if (deviceRate_ != kSampleRate && !buildResamplerLocked(deviceRate_)) {
-        lastError_ = "could not resample " + std::to_string(deviceRate_) + " Hz capture";
+    if (deviceRate_ != kSampleRate) {
+        lastError_ = "capture opened at " + std::to_string(deviceRate_) + " Hz, need 48000";
         input_->close();
         input_.reset();
         return false;
@@ -153,25 +154,6 @@ bool OboeAudioIO::openOutputLocked() {
     return true;
 }
 
-bool OboeAudioIO::buildResamplerLocked(int deviceRate) {
-    releaseResamplerLocked();
-    int error = RESAMPLER_ERR_SUCCESS;
-    resampler_ = speex_resampler_init(1, static_cast<spx_uint32_t>(deviceRate), kSampleRate,
-                                      SPEEX_RESAMPLER_QUALITY_DEFAULT, &error);
-    if (error != RESAMPLER_ERR_SUCCESS || resampler_ == nullptr) {
-        resampler_ = nullptr;
-        return false;
-    }
-    return true;
-}
-
-void OboeAudioIO::releaseResamplerLocked() noexcept {
-    if (resampler_ != nullptr) {
-        speex_resampler_destroy(resampler_);
-        resampler_ = nullptr;
-    }
-}
-
 int OboeAudioIO::toMonoStaging(oboe::AudioStream* stream, const void* audioData,
                                int32_t numFrames) {
     const int frames = std::min<int>(numFrames, kMaxBurst);
@@ -204,16 +186,7 @@ oboe::DataCallbackResult OboeAudioIO::onAudioReady(oboe::AudioStream* stream, vo
 
     if (stream->getDirection() == oboe::Direction::Input) {
         const int frames = toMonoStaging(stream, audioData, numFrames);
-
-        if (resampler_ != nullptr) {
-            spx_uint32_t inLength = static_cast<spx_uint32_t>(frames);
-            spx_uint32_t outLength = kMaxResampled;
-            speex_resampler_process_int(resampler_, 0, staging_, &inLength, resampled_,
-                                        &outLength);
-            pipeline_.pushCapture(resampled_, outLength);
-        } else {
-            pipeline_.pushCapture(staging_, static_cast<std::size_t>(frames));
-        }
+        pipeline_.pushCapture(staging_, static_cast<std::size_t>(frames));
         return oboe::DataCallbackResult::Continue;
     }
 

@@ -5,33 +5,39 @@
 
 #include "sui/dsp_tuning.h"
 
-// Opaque handles. These match the struct tags the C headers actually declare
-// (note the trailing underscores on SpeexDSP's) so no third-party header has to
-// leak into the pipeline's interface.
-struct SpeexEchoState_;
-struct SpeexPreprocessState_;
+// Opaque handles: the RNNoise struct tag is spelled here so no third-party
+// header leaks into the pipeline's interface.
 struct DenoiseState;
+
+namespace webrtc {
+class AudioProcessing;
+}
 
 namespace sui {
 
 /**
  * One pass of the real-time enhancement graph over a single 480-sample frame.
  *
- * Order matters and is fixed:
- *   1. Acoustic echo cancellation (SpeexDSP MDF), fed a far-end reference.
+ * Order matters and is fixed (v0.2.0):
+ *   1. High-pass filter at 80 Hz and acoustic echo cancellation (WebRTC AEC3),
+ *      fed a far-end reference.
  *   2. Neural noise suppression (RNNoise) with a wet/dry blend.
  *   3. VAD gate driven by RNNoise's speech probability.
- *   4. Automatic gain control (SpeexDSP preprocessor, AGC only).
+ *   4. Automatic gain control (WebRTC AGC2: adaptive digital gain + limiter).
  *
- * All of it operates in place on int16 PCM at 48 kHz with a 480-sample frame,
- * which is exactly RNNoise's native geometry. `process()` performs no
- * allocation, takes no lock on the steady-state path, and is safe to call from
- * the DSP worker thread.
+ * AGC2 runs in a second AudioProcessing instance because the WebRTC module
+ * applies its own stages in a fixed internal order; splitting the graph in two
+ * is what puts RNNoise between echo cancellation and gain control.
+ *
+ * All of it operates on int16 PCM at 48 kHz with a 480-sample frame, which is
+ * exactly RNNoise's native geometry. `process()` performs no allocation, takes
+ * no lock on the steady-state path, and is safe to call from the DSP worker
+ * thread.
  *
  * Reconfiguration is deferred: `setTuning()` only publishes the request, and the
- * worker applies it at a frame boundary inside `process()`. Changing the AEC
- * tail length reallocates the adaptive filter, which is why it must never
- * happen under the frame clock.
+ * worker applies it at a frame boundary inside `process()`. Rebuilding an
+ * AudioProcessing instance allocates, which is why it must never happen under
+ * the frame clock.
  */
 class DspChain {
 public:
@@ -58,7 +64,7 @@ public:
     float process(std::int16_t* frame, const std::int16_t* farEnd) noexcept;
 
     [[nodiscard]] const DspTuning& tuning() const noexcept { return active_; }
-    [[nodiscard]] bool aecActive() const noexcept { return echo_ != nullptr; }
+    [[nodiscard]] bool aecActive() const noexcept { return captureApm_ != nullptr; }
 
     /// Drops adaptive state without changing configuration (e.g. after pause).
     void resetAdaptiveState();
@@ -72,13 +78,16 @@ private:
     DspTuning active_{};
     bool tuningDirty_ = false;
 
-    SpeexEchoState_* echo_ = nullptr;
-    SpeexPreprocessState_* preprocess_ = nullptr;
+    /// High-pass filter + AEC3. Always present unless the graph is bypassed.
+    webrtc::AudioProcessing* captureApm_ = nullptr;
+    /// AGC2 (adaptive digital gain and limiter).
+    webrtc::AudioProcessing* gainApm_ = nullptr;
     DenoiseState* denoise_ = nullptr;
 
-    // Scratch buffers are fixed size so the worker never allocates.
-    std::int16_t aecOut_[kFrameSize]{};
-    std::int16_t reference_[kFrameSize]{};
+    // Scratch buffers are fixed size so the worker never allocates. WebRTC
+    // processes normalised floats; RNNoise wants int16-scaled floats.
+    float normalized_[kFrameSize]{};
+    float render_[kFrameSize]{};
     float denoiseInput_[kFrameSize]{};
     float denoiseOutput_[kFrameSize]{};
 

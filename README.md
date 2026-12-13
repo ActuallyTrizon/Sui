@@ -4,16 +4,16 @@ A rootless, open-source audio recorder and player for Android that replaces bloa
 recorders with a studio-grade real-time voice pipeline.
 
 Sui captures through **Oboe**, cleans the signal in a native C++ graph
-(**RNNoise → SpeexDSP → libopus**) at a fixed 48 kHz / 480-sample geometry, and gives you back
+(**WebRTC HPF + AEC3 → RNNoise → AGC2 → libopus**) at a fixed 48 kHz / 480-sample geometry, and gives you back
 the knobs that stock apps hide: AEC tail length, AGC target, VAD threshold, Opus bitrate and
 application mode, input routing, and a choice between plain **Base Mode** and elevated
 **Shizuku Mode**.
 
-> **Status: 0.1.0 complete.** Sui records through a microphone foreground service, indexes the
-> takes it writes, plays them back with waveform seeking, bookmarks and an A-B loop, re-renders WAV
-> takes offline through the same DSP graph, and shares or exports them. The DSP chain and the media
-> layer are verified by host harnesses that encode and decode real Ogg/Opus files; CI builds and
-> uploads the debug APK. See [PROGRESS.md](PROGRESS.md).
+> **Status: 0.2.0 in progress (phase 1 of 4).** 0.1.0 shipped a working recorder, library and
+> player. 0.2.0 replaces SpeexDSP with WebRTC Audio Processing (HPF, AEC3, AGC2), moves playback to
+> a native Oboe + opusfile engine, and makes the library a reactive database. Phase 1 covers the
+> dependency migration and the audit behind the fixes; the DSP rewrite is phase 2. The DSP chain is
+> verified by a host harness; CI builds and uploads the debug APK. See [PROGRESS.md](PROGRESS.md).
 
 ## Features
 
@@ -59,10 +59,11 @@ The APK lands in `app/build/outputs/apk/debug/`. CI runs the same command on eve
 (`.github/workflows/debug.yml`, JDK 21, API 37.1, NDK 27, all three ABIs) and uploads the
 `app-debug.apk` artifact.
 
-The native libraries (`oboe`, `opus`, `speexdsp`, `rnnoise`) are fetched at configure time from
-immutable pinned revisions — see `app/src/main/cpp/cmake/ThirdPartyDeps.cmake`. For an offline or
-fully reproducible build, drop the four source trees into `app/src/main/cpp/third_party/` and
-nothing is downloaded.
+The native libraries (`oboe`, `opus`, `rnnoise`, `webrtc-audio-processing`, `ogg`, `opusfile`,
+`sonic`) are fetched at configure time from immutable pinned revisions — see
+`app/src/main/cpp/cmake/ThirdPartyDeps.cmake`. For an offline or fully reproducible build, drop the
+source trees into `app/src/main/cpp/third_party/` using these names and nothing is downloaded:
+`oboe`, `opus`, `rnnoise`, `apm` (+ `abseil`), `ogg`, `opusfile`, `sonic`.
 
 Native-only (host) build of the portable DSP core, useful when iterating on the pipeline:
 
@@ -94,7 +95,7 @@ cmake --build build/host
 │  480-sample (10 ms @ 48 kHz) frames                                         │
 │        │                                                                    │
 │        ▼                                                                    │
-│  SpeexDSP AEC ─▶ RNNoise ─▶ SpeexDSP AGC ─▶ libopus ─▶ writer thread ─▶ Ogg │
+│  WebRTC HPF+AEC3 ─▶ RNNoise ─▶ WebRTC AGC2 ─▶ libopus ─▶ writer ─▶ Ogg      │
 │                                                                             │
 │  media_io: probe ─▶ peak envelope ─▶ offline re-render (WAV ─▶ DSP ─▶ Opus) │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -155,4 +156,5 @@ with the app rather than with the file.
 ## Third-party licenses
 
 Sui itself is MIT licensed. Bundled dependencies keep their own terms: Oboe (Apache-2.0),
-libopus (BSD-3-Clause), SpeexDSP (BSD-3-Clause), RNNoise (BSD-3-Clause).
+libopus (BSD-3-Clause), RNNoise (BSD-3-Clause), WebRTC Audio Processing (BSD-3-Clause), libogg and
+opusfile (BSD-3-Clause), Sonic (Apache-2.0), abseil-cpp (Apache-2.0).

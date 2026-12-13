@@ -57,6 +57,47 @@ Living status file. Updated after every completed task.
 - [x] Share through FileProvider and export through SAF, with no storage permission
 - [x] README: build instructions, architecture diagram, Base vs Shizuku table
 
+## 0.2.0 Phase 1 — audit, GitHub profile, dependency migration
+
+### Audit of 0.1.0 (what causes the reported symptoms)
+
+| Symptom | Cause found in the code |
+| --- | --- |
+| A new take needs an app restart to appear | `RecordingLibrary.refresh()` is called only from `LibraryViewModel.init` and from the library's own delete/re-render paths. The service never signals the index after a save, so the list is a snapshot from process start. |
+| Library lag when opening or scrolling | Every `refresh()` re-lists the folder and, for each file, probes the container **and** decodes the whole file again for the waveform peaks. Peaks are never cached, so the cost is paid on every refresh. |
+| Bookmarks and DSP tags live outside the file | DataStore keyed by absolute path. There is no queryable store, so search/sort run in Kotlin over a list rebuilt from disk. |
+| Settings changes need a restart | DSP values reach the native graph only from `RecorderViewModel`; `SettingsViewModel` writes DataStore and stops there, so a running take keeps the old tuning. |
+| Clipped chips | `SettingsScreen` lays accent swatches and action buttons out in a fixed `Row`; the recorder chip row is a `LazyRow` but has no `contentPadding`, so the first and last chip sit on the edge. |
+| File-name field truncation | The naming template `OutlinedTextField` is single line with no input validation. |
+| `.opus` playback differs per device | Playback goes through Media3, which uses the platform Opus decoder; on devices without one the file will not play at all. |
+
+### Changes in this phase
+
+- [x] Scope of this phase: dependency migration, no UI behaviour change yet
+- [x] `ThirdPartyDeps.cmake`: SpeexDSP target removed
+- [x] `ThirdPartyDeps.cmake`: WebRTC Audio Processing added (CMake port, pinned), with abseil
+      fetched separately and linked in place of the missing submodule
+- [x] `ThirdPartyDeps.cmake`: libogg, opusfile and Sonic added for the playback engine
+- [x] `DspChain` rebuilt on WebRTC APM: HPF (80 Hz) + AEC3 in one instance, AGC2 (adaptive
+      digital gain + saturation limiter) in a second, with RNNoise and the VAD gate between them
+- [x] Device-rate resampling removed: the input stream asks AAudio for 48 kHz with an explicit
+      conversion quality and rejects a stream that still opens at another rate
+- [x] Version catalog: KSP 2.3.10 and Room 2.8.5; Room is wired to KSP in the app module
+- [x] Version bumped to 0.2.0 (versionCode 2)
+- [x] GitHub profile of the repository owner fetched and the avatar bundled at
+      `res/drawable-nodpi/dev_avatar_trizon.png` (no network permission, works offline)
+- [x] About-card strings added (the card itself is phase 4)
+
+### Verification
+
+- Host build of the whole native graph (`-DSUI_HOST_BUILD=ON`) from a clean cache: configure and
+  `libsui_dsp.a` both succeed, so the pinned revisions and the APM glue are real
+- Host harness `/tmp/apm_test.cpp` (not committed): APM symbols link, RNNoise VAD stays in range,
+  AGC2 keeps a tone audible without clipping, AEC3 attenuates a synthetic echo, raw bypass is
+  sample exact — 4 checks, 0 failures
+- `c++ -fsyntax-only` on `sui_jni.cpp` and `oboe_audio_io.cpp` against the Oboe/JNI shims: clean
+- `./gradlew assembleDebug`: **not run here** (no JDK/SDK in this sandbox). CI is the gate.
+
 ## Architecture notes
 
 **Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.1,
@@ -81,20 +122,21 @@ I/O, so a slow filesystem cannot stall the graph. On `stop()` the DSP loop first
 already captured; only a trailing partial frame is discarded, because padding it would fabricate
 audio.
 
-**DSP order.** AEC (SpeexDSP MDF, filter length derived from the UI's tail setting) → RNNoise with
-a wet/dry blend → VAD gate → AGC (SpeexDSP preprocessor used for gain only; its denoiser stays off
-so two noise estimators do not fight). The gate ramps open fast and closed slowly instead of
-switching per frame, which avoids audible clicks at the VAD threshold.
+**DSP order (0.2.0).** WebRTC HPF (80 Hz) + AEC3 → RNNoise with a wet/dry blend → VAD gate →
+WebRTC AGC2 (adaptive digital gain plus its saturation limiter). WebRTC applies its stages in a
+fixed internal order, so echo cancellation and gain control run in two separate AudioProcessing
+instances; that split is what puts RNNoise between them. The gate ramps open fast and closed
+slowly instead of switching per frame, which avoids audible clicks at the VAD threshold.
 
 **Reconfiguration.** `setTuning()` publishes a request; the DSP thread applies it at a frame
 boundary. Changing the AEC tail reallocates the adaptive filter, which must never happen under the
 frame clock — hence the deferral rather than a lock around `process()`.
 
-**Device sample rate.** Oboe is asked for 48 kHz, but the platform may insist on 44.1 kHz. The
-input callback then resamples with SpeexDSP into the fixed 48 kHz geometry, so `DspChain` and the
-encoder never see a variable rate. If the *output* device will not run 48 kHz mono, monitoring is
-dropped rather than playing the tap at the wrong speed. If capture is resampled, that is reported
-through `nativeGetAudioDiagnostics`.
+**Device sample rate.** Oboe is asked for 48 kHz with an explicit sample rate conversion quality,
+so AAudio converts a 44.1 kHz device for Sui instead of the graph doing it. A stream that still
+opens at another rate is refused and reported through `nativeGetAudioDiagnostics`: `DspChain` and
+the encoder must never see a variable rate. If the *output* device will not run 48 kHz mono,
+monitoring is dropped rather than playing the tap at the wrong speed.
 
 **Ogg muxing.** The project writes Ogg itself instead of vendoring libogg: one logical stream needs
 a page writer, the Ogg CRC-32 (0x04C11DB7, not zlib's) and two header packets. Pages accumulate
@@ -105,9 +147,9 @@ even if no audio reached it.
 **Native dependency pinning.** Sources are fetched from GitHub archives at an immutable commit,
 not a tag, because tags move. RNNoise is pinned to a master commit rather than `v0.2`: the tagged
 release ships without `rnnoise_data.c` (its generated model) and without the NEON support header
-that `vec_neon.h` includes, so it does not compile as published. SpeexDSP has no CMake build
-upstream, so the project supplies the `config.h`/`speexdsp_config_types.h` that autotools would
-generate for a floating-point kiss-fft build.
+that `vec_neon.h` includes, so it does not compile as published. WebRTC Audio Processing is Meson
+only upstream, so Sui builds the maintained CMake port and links abseil into the submodule slot
+that GitHub archives leave empty.
 
 **Privilege modes.** `ModeManager` is an interface with a single Shizuku implementation. Every
 Shizuku call is wrapped: absent service, denied permission and binder death all resolve to Base

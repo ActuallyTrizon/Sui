@@ -252,7 +252,6 @@ jstring nativeGetAudioDiagnostics(JNIEnv* env, jclass /*clazz*/) {
     std::string info = std::to_string(sui::kSampleRate) + " Hz DSP";
     if (rt.io.isRunning()) {
         info += " | device " + std::to_string(rt.io.deviceSampleRate()) + " Hz";
-        if (rt.io.resampling()) info += " (resampled)";
         info += rt.pipeline.monitorEnabled() ? " | monitor on" : " | monitor off";
         info += " | xruns " + std::to_string(rt.io.xrunCount());
         info += " | restarts " + std::to_string(rt.io.restartCount());

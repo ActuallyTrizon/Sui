@@ -10,17 +10,16 @@
 
 #include "sui/recording_pipeline.h"
 
-struct SpeexResamplerState_;
-
 namespace sui {
 
 /**
  * Oboe stream pair around `RecordingPipeline`.
  *
- * The input stream is opened for low-latency capture at 48 kHz mono. If the
- * device refuses that and runs at 44.1 kHz instead, the callback resamples with
- * SpeexDSP so the DSP chain and Opus encoder keep their fixed geometry. Nothing
- * in either callback allocates, locks, logs or enters the JVM.
+ * The input stream is opened for low-latency capture at 48 kHz mono. The DSP
+ * chain and the Opus encoder have a fixed geometry, so the stream is opened with
+ * an explicit sample rate conversion quality and a stream that still comes back
+ * at another rate is rejected rather than fed to the graph. Nothing in either
+ * callback allocates, locks, logs or enters the JVM.
  *
  * The output stream exists for headphone monitoring and as the far-end
  * reference for the echo canceller: what the monitor plays is exactly what the
@@ -42,7 +41,6 @@ public:
 
     [[nodiscard]] bool isRunning() const noexcept { return running_.load(); }
     [[nodiscard]] int deviceSampleRate() const noexcept { return deviceRate_; }
-    [[nodiscard]] bool resampling() const noexcept { return resampler_ != nullptr; }
     [[nodiscard]] int inputPreset() const noexcept { return static_cast<int>(preset_); }
     [[nodiscard]] int restartCount() const noexcept { return restarts_.load(); }
     [[nodiscard]] int xrunCount() const;
@@ -55,13 +53,10 @@ public:
 
 private:
     static constexpr int kMaxBurst = 8192;
-    static constexpr int kMaxResampled = kMaxBurst * 2;
 
     bool openInputLocked();
     bool openOutputLocked();
     void closeLocked();
-    bool buildResamplerLocked(int deviceRate);
-    void releaseResamplerLocked() noexcept;
 
     /// Converts interleaved device-format samples to mono int16 in `staging_`.
     int toMonoStaging(oboe::AudioStream* stream, const void* audioData, int32_t numFrames);
@@ -84,11 +79,8 @@ private:
     int deviceChannels_ = 1;
     bool deviceFloat_ = false;
 
-    SpeexResamplerState_* resampler_ = nullptr;
-
     // Preallocated callback scratch; the audio thread never touches the heap.
     std::int16_t staging_[kMaxBurst]{};
-    std::int16_t resampled_[kMaxResampled]{};
 };
 
 } // namespace sui

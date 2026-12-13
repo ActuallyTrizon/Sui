@@ -1,16 +1,19 @@
 # ---------------------------------------------------------------------------
 # Sui third-party audio dependency glue.
 #
-# Four upstream projects make up the native stack:
-#   * Oboe      - low latency AAudio/OpenSL ES streams (Apache-2.0)
-#   * libopus   - Opus encode/decode (BSD-3-Clause)
-#   * SpeexDSP  - AEC / AGC / resampler (BSD-3-Clause)
-#   * RNNoise   - neural noise suppression (BSD-3-Clause)
+# The native stack is now:
+#   * Oboe                    - low latency AAudio/OpenSL ES streams (Apache-2.0)
+#   * libopus                 - Opus encode/decode (BSD-3-Clause)
+#   * webrtc-audio-processing - HPF, AEC3 and AGC2 (BSD-3-Clause)
+#   * RNNoise                 - neural noise suppression (BSD-3-Clause)
+#   * libogg + opusfile       - Ogg/Opus demuxing for the playback engine (BSD)
+#   * Sonic                   - pitch-preserved time stretching (Apache-2.0)
 #
 # Sources are fetched at configure time from pinned, immutable tarballs so that a
 # clean checkout always builds the exact revisions the DSP graph was tuned
-# against. To build offline, drop the four trees into SUI_THIRD_PARTY_DIR
-# (app/src/main/cpp/third_party by default) and no network access is needed.
+# against. To build offline, drop the trees into SUI_THIRD_PARTY_DIR
+# (app/src/main/cpp/third_party by default, named as below) and no network access
+# is needed.
 # ---------------------------------------------------------------------------
 include_guard(GLOBAL)
 
@@ -21,18 +24,30 @@ if(POLICY CMP0135)
 endif()
 
 set(SUI_THIRD_PARTY_DIR "${CMAKE_CURRENT_LIST_DIR}/../third_party"
-    CACHE PATH "Optional pre-vendored oboe/opus/speexdsp/rnnoise sources")
+    CACHE PATH "Optional pre-vendored oboe/opus/webrtc-apm/... sources")
 
 # Pinned revisions. Tags are resolved to commits here on purpose: a tag can be
 # moved upstream, a SHA cannot.
-set(SUI_OBOE_REV    "b15f5e39c01a7ada306d959e5129620b145fb8b4") # 1.9.3
-set(SUI_OPUS_REV    "ddbe48383984d56acd9e1ab6a090c54ca6b735a6") # v1.5.2
-set(SUI_SPEEXDSP_REV "7a158783df74efe7c2d1c6ee8363c1e695c71226")
+set(SUI_OBOE_REV     "b15f5e39c01a7ada306d959e5129620b145fb8b4") # 1.9.3
+set(SUI_OPUS_REV     "ddbe48383984d56acd9e1ab6a090c54ca6b735a6") # v1.5.2
 # RNNoise is pinned to v0.1.1 on purpose: v0.2 and later are the LPCNet-style
 # rewrite (nnet.c / rnnoise_tables.c / vec_*.h) whose source set does not match
 # the weights-in-tree layout below, and v0.1.1 is the tree the DSP graph was
 # tuned against.
-set(SUI_RNNOISE_REV "6cbfd53eb348a8d394e0757b4025c6ded34eb2b6") # v0.1.1
+set(SUI_RNNOISE_REV  "6cbfd53eb348a8d394e0757b4025c6ded34eb2b6") # v0.1.1
+
+# WebRTC APM. Upstream (pulseaudio/webrtc-audio-processing) is Meson only since
+# v1.0, so Sui builds the maintained CMake port instead. It vendors the APM
+# source tree unchanged plus a small C wrapper, and expects abseil-cpp as a
+# submodule; the submodule is fetched separately below because GitHub archive
+# tarballs never contain submodule content.
+set(SUI_APM_REV      "2d34106f2ab170ebbdf557b8ad646e906887289f")
+set(SUI_ABSEIL_REV   "edbf66288b7e21c33b39512affc593ff7c3e18fd") # what that tree pins
+
+# Playback stack.
+set(SUI_OGG_REV      "db03f952b25717fd5c4938817c9290837a4ae1b2") # v1.3.6
+set(SUI_OPUSFILE_REV "0c237f414280000141a0fc0b21b17f12c8ae5ae0") # v0.12
+set(SUI_SONIC_REV    "b93885dcb70aae50c6f76b0fe4e0868f029a077e") # master 2026-03
 
 # sui_obtain_source(<out-var> <name> <github-owner/repo> <rev>)
 #
@@ -57,12 +72,17 @@ function(sui_obtain_source out_var name repo rev)
     message(STATUS "Sui: third-party ${name} <- ${repo}@${rev}")
 endfunction()
 
-sui_obtain_source(SUI_OBOE_SRC    oboe     "google/oboe"    ${SUI_OBOE_REV})
-sui_obtain_source(SUI_OPUS_SRC    opus     "xiph/opus"      ${SUI_OPUS_REV})
-sui_obtain_source(SUI_SPEEXDSP_SRC speexdsp "xiph/speexdsp" ${SUI_SPEEXDSP_REV})
-sui_obtain_source(SUI_RNNOISE_SRC rnnoise  "xiph/rnnoise"  ${SUI_RNNOISE_REV})
+sui_obtain_source(SUI_OBOE_SRC     oboe     "google/oboe"                               ${SUI_OBOE_REV})
+sui_obtain_source(SUI_OPUS_SRC     opus     "xiph/opus"                                 ${SUI_OPUS_REV})
+sui_obtain_source(SUI_RNNOISE_SRC  rnnoise  "xiph/rnnoise"                              ${SUI_RNNOISE_REV})
+sui_obtain_source(SUI_APM_SRC      apm      "jiemojiemo/webrtc-audio-processing-cmake"  ${SUI_APM_REV})
+sui_obtain_source(SUI_ABSEIL_SRC   abseil   "abseil/abseil-cpp"                         ${SUI_ABSEIL_REV})
+sui_obtain_source(SUI_OGG_SRC      ogg      "xiph/ogg"                                  ${SUI_OGG_REV})
+sui_obtain_source(SUI_OPUSFILE_SRC opusfile "xiph/opusfile"                             ${SUI_OPUSFILE_REV})
+sui_obtain_source(SUI_SONIC_SRC    sonic    "waywardgeek/sonic"                         ${SUI_SONIC_REV})
 
-foreach(_dir IN ITEMS SUI_OBOE_SRC SUI_OPUS_SRC SUI_SPEEXDSP_SRC SUI_RNNOISE_SRC)
+foreach(_dir IN ITEMS SUI_OBOE_SRC SUI_OPUS_SRC SUI_RNNOISE_SRC SUI_APM_SRC
+                      SUI_ABSEIL_SRC SUI_OGG_SRC SUI_OPUSFILE_SRC SUI_SONIC_SRC)
     if(NOT EXISTS "${${_dir}}")
         message(FATAL_ERROR "Sui: could not resolve source directory for ${_dir}")
     endif()
@@ -73,11 +93,9 @@ endforeach()
 # of the default target set.
 # ---------------------------------------------------------------------------
 set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
-set(OPUS_BUILD_PROGRAMS       OFF CACHE BOOL "" FORCE)
-set(OPUS_BUILD_TESTING        OFF CACHE BOOL "" FORCE)
-set(OPUS_CUSTOM_MODES         ON  CACHE BOOL "" FORCE)
-set(OPUS_FLOAT_API            ON  CACHE BOOL "" FORCE)
-set(OPUS_DISABLE_HARDENING    OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_PROGRAMS     OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_TESTING      OFF CACHE BOOL "" FORCE)
+set(OPUS_DISABLE_HARDENING  OFF CACHE BOOL "" FORCE)
 
 add_subdirectory("${SUI_OPUS_SRC}" "${CMAKE_BINARY_DIR}/third_party/opus" EXCLUDE_FROM_ALL)
 
@@ -101,59 +119,91 @@ target_include_directories(sui_rnnoise
 target_compile_options(sui_rnnoise PRIVATE -O3 -ffast-math -fno-finite-math-only)
 
 # ---------------------------------------------------------------------------
-# SpeexDSP - autotools only upstream. `preprocess.c` includes "config.h"
-# unconditionally, so the build has to synthesise the same defines that
-# `./configure` would emit for a floating point / kiss-fft build.
+# WebRTC Audio Processing (HPF + AEC3 + AGC2).
+#
+# The CMake port is added as a subproject. Two things have to be arranged before
+# `add_subdirectory` accepts it:
+#   1. its `abseil-cpp/` submodule directory has to exist, because the port does
+#      `add_subdirectory(abseil-cpp)`;
+#   2. `webrtc/CMakeLists.txt` passes `-mfloat-abi=soft` whenever NEON is on,
+#      which aarch64 clang rejects outright. The flag only makes sense for 32-bit
+#      ARM, so the guard is narrowed to that case.
 # ---------------------------------------------------------------------------
-set(SUI_SPEEXDSP_CFG_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/speexdsp")
-file(MAKE_DIRECTORY "${SUI_SPEEXDSP_CFG_DIR}")
+# The archive of that repository carries `abseil-cpp/` as an empty directory
+# (GitHub turns submodule entries into empty folders), so the placeholder has to
+# go before the real tree can be linked in its place.
+if(NOT EXISTS "${SUI_APM_SRC}/abseil-cpp/CMakeLists.txt")
+    file(REMOVE_RECURSE "${SUI_APM_SRC}/abseil-cpp")
+    file(CREATE_LINK "${SUI_ABSEIL_SRC}" "${SUI_APM_SRC}/abseil-cpp" SYMBOLIC)
+endif()
 
-file(WRITE "${SUI_SPEEXDSP_CFG_DIR}/config.h" "\
-/* Generated by Sui's build. Equivalent to upstream's autotools output for a
-   floating point build using the bundled kiss-fft. Do not edit. */
-#ifndef SUI_SPEEXDSP_CONFIG_H
-#define SUI_SPEEXDSP_CONFIG_H
-#define EXPORT
-#define FLOATING_POINT
-#define USE_KISS_FFT
-#define USE_ALLOCA
-#endif
-")
+set(_sui_apm_cmake "${SUI_APM_SRC}/webrtc/CMakeLists.txt")
+file(READ "${_sui_apm_cmake}" _sui_apm_text)
+string(REPLACE
+    "if (have_neon)\n    add_compile_options(-mfloat-abi=soft)"
+    "if (have_neon AND have_armv7)\n    add_compile_options(-mfloat-abi=soft)"
+    _sui_apm_patched "${_sui_apm_text}")
+if(NOT _sui_apm_text STREQUAL _sui_apm_patched)
+    file(WRITE "${_sui_apm_cmake}" "${_sui_apm_patched}")
+    message(STATUS "Sui: patched webrtc CMakeLists (arm64 -mfloat-abi=soft guard)")
+endif()
 
-file(WRITE "${SUI_SPEEXDSP_CFG_DIR}/speexdsp_config_types.h" "\
-/* Generated by Sui's build, mirrors upstream's configure output. */
-#ifndef __SPEEX_TYPES_H__
-#define __SPEEX_TYPES_H__
-#include <stdint.h>
-typedef int16_t spx_int16_t;
-typedef uint16_t spx_uint16_t;
-typedef int32_t spx_int32_t;
-typedef uint32_t spx_uint32_t;
-#endif
-")
+set(BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+add_subdirectory("${SUI_APM_SRC}" "${CMAKE_BINARY_DIR}/third_party/webrtc_apm" EXCLUDE_FROM_ALL)
 
-add_library(sui_speexdsp STATIC
-    "${SUI_SPEEXDSP_SRC}/libspeexdsp/mdf.c"
-    "${SUI_SPEEXDSP_SRC}/libspeexdsp/fftwrap.c"
-    "${SUI_SPEEXDSP_SRC}/libspeexdsp/filterbank.c"
-    "${SUI_SPEEXDSP_SRC}/libspeexdsp/preprocess.c"
-    "${SUI_SPEEXDSP_SRC}/libspeexdsp/resample.c"
-    "${SUI_SPEEXDSP_SRC}/libspeexdsp/kiss_fft.c"
-    "${SUI_SPEEXDSP_SRC}/libspeexdsp/kiss_fftr.c"
+# The public APM header includes absl headers directly, and absl is linked
+# PRIVATE by that project, so its include directory has to be re-exported here.
+target_include_directories(webrtc_apm_wrapper PUBLIC "${SUI_ABSEIL_SRC}")
+
+# ---------------------------------------------------------------------------
+# libogg - upstream CMake works but installs config modules; build the two
+# translation units directly instead so nothing leaks into the APK build.
+# ---------------------------------------------------------------------------
+add_library(sui_ogg STATIC
+    "${SUI_OGG_SRC}/src/bitwise.c"
+    "${SUI_OGG_SRC}/src/framing.c"
 )
-target_include_directories(sui_speexdsp
-    PUBLIC  "${SUI_SPEEXDSP_SRC}/include"
-            "${SUI_SPEEXDSP_SRC}/libspeexdsp"
-            "${SUI_SPEEXDSP_CFG_DIR}"
-    PRIVATE "${SUI_SPEEXDSP_SRC}/libspeexdsp"
+target_include_directories(sui_ogg PUBLIC "${SUI_OGG_SRC}/include")
+
+# ---------------------------------------------------------------------------
+# opusfile - autotools only, and the HTTP layer is not needed for local files.
+# `wincerts.c`/`http.c` are therefore left out; `config.h` is optional
+# (HAVE_CONFIG_H is not defined).
+# ---------------------------------------------------------------------------
+add_library(sui_opusfile STATIC
+    "${SUI_OPUSFILE_SRC}/src/opusfile.c"
+    "${SUI_OPUSFILE_SRC}/src/info.c"
+    "${SUI_OPUSFILE_SRC}/src/internal.c"
+    "${SUI_OPUSFILE_SRC}/src/stream.c"
 )
-target_compile_definitions(sui_speexdsp PRIVATE HAVE_CONFIG_H=1)
+target_include_directories(sui_opusfile
+    PUBLIC  "${SUI_OPUSFILE_SRC}/include"
+    PRIVATE "${SUI_OPUSFILE_SRC}/src"
+            "${SUI_OPUS_SRC}/include"
+            "${SUI_OGG_SRC}/include"
+)
+target_link_libraries(sui_opusfile PUBLIC sui_ogg opus)
+target_compile_options(sui_opusfile PRIVATE -O3)
+
+# ---------------------------------------------------------------------------
+# Sonic - one C file, no build system of its own.
+# ---------------------------------------------------------------------------
+add_library(sui_sonic STATIC "${SUI_SONIC_SRC}/sonic.c")
+target_include_directories(sui_sonic PUBLIC "${SUI_SONIC_SRC}")
+target_compile_options(sui_sonic PRIVATE -O3)
 
 # ---------------------------------------------------------------------------
 # Oboe + the aggregate link interface every DSP consumer uses.
 # ---------------------------------------------------------------------------
 add_library(sui_audio_deps INTERFACE)
-target_link_libraries(sui_audio_deps INTERFACE sui_rnnoise sui_speexdsp opus)
+target_link_libraries(sui_audio_deps INTERFACE
+    sui_rnnoise
+    webrtc_apm_wrapper
+    opus
+    sui_ogg
+    sui_opusfile
+    sui_sonic
+)
 
 if(NOT SUI_HOST_BUILD)
     set(OBOE_BUILD_TESTS   OFF CACHE BOOL "" FORCE)

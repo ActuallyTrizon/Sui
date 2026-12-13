@@ -34,7 +34,9 @@ add_library(sui_dsp STATIC
 )
 target_include_directories(sui_dsp PUBLIC "${CMAKE_CURRENT_LIST_DIR}/sui_dsp/include")
 target_link_libraries(sui_dsp PUBLIC sui_audio_deps Threads::Threads)
-target_compile_options(sui_dsp PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-parameter)
+# -O3 even in debug builds: the DSP stages run inside a 10 ms frame budget, and
+# an unoptimised graph misses it on mid-range hardware.
+target_compile_options(sui_dsp PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-parameter -O3)
 
 # ---------------------------------------------------------------------------
 # Android stream layer. Oboe and android/log only exist on device, so this is
@@ -47,7 +49,7 @@ if(NOT SUI_HOST_BUILD)
     )
     target_include_directories(sui_engine PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
     target_link_libraries(sui_engine PUBLIC sui_dsp)
-    target_compile_options(sui_engine PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    target_compile_options(sui_engine PRIVATE -Wall -Wextra -Wno-unused-parameter -O3)
 
     # -----------------------------------------------------------------------
     # Shared library boundary.
