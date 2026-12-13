@@ -157,5 +157,17 @@
     <string name="cd_resume">Resume recording</string>
     <string name="cd_stop">Stop recording</string>
     <string name="cd_accent_swatch">Select accent color</string>
-    <string name="phase_note">0.1.0 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
+    <string name="phase_note">0.2.0 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
+
+    <!-- About card. The avatar is bundled (drawable-nodpi/dev_avatar_trizon.png)
+         so the card works with no network permission and no cached copy. -->
+    <string name="about_title">About</string>
+    <string name="about_developer_name">Trizon</string>
+    <string name="about_developer_handle">@ActuallyTrizon</string>
+    <string name="about_developer_bio">My life goal is to be a known developer.</string>
+    <string name="about_repository">github.com/ActuallyTrizon/Sui</string>
+    <string name="about_open_repository">Open repository</string>
+    <string name="about_license">MIT License</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_avatar">Developer avatar</string>
 </resources>
