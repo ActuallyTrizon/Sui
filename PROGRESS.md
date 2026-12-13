@@ -88,6 +88,23 @@ Living status file. Updated after every completed task.
       `res/drawable-nodpi/dev_avatar_trizon.png` (no network permission, works offline)
 - [x] About-card strings added (the card itself is phase 4)
 
+### Build fixes found by CI
+
+- [x] `armeabi-v7a` link failed with `undefined symbol: WebRtcSpl_ComplexBitReverse`. WebRTC APM
+      builds two 32-bit ARM kernels as `.S` files, but CMake only compiles assembly when the ASM
+      language is on and the APM project declares C and C++ only. `enable_language(ASM)` restores
+      both kernels; on arm64 the C implementations are used, which is why only ARMv7 broke.
+- [x] `x86_64` link failed with `undefined symbol: FIRFilterAVX2::FIRFilterAVX2(…)`.
+      `common_audio/fir_filter_factory.cc` constructs the AVX2 filter whenever the CPU reports AVX2,
+      but the x86 source block never lists `fir_filter_avx2.cc`. The file is added back (upstream
+      Meson builds it) and gets `-mavx2 -mfma` on that translation unit only, so the rest of the
+      module cannot emit AVX2 code on a CPU without it.
+- [x] Those textual fixes live in `cmake/PatchWebRtcApm.cmake`: idempotent (CMake reconfigures the
+      tree on every build), verified after each run, and runnable on its own with
+      `cmake -DSUI_APM_SRC=<dir> -P cmake/PatchWebRtcApm.cmake`.
+- [x] `libogg` needed a generated `config_types.h` on Android; that template is now configured from
+      the pinned source instead of assuming the Linux branch of `os_types.h`.
+
 ### Verification
 
 - Host build of the whole native graph (`-DSUI_HOST_BUILD=ON`) from a clean cache: configure and

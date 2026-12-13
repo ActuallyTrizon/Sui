@@ -121,13 +121,15 @@ target_compile_options(sui_rnnoise PRIVATE -O3 -ffast-math -fno-finite-math-only
 # ---------------------------------------------------------------------------
 # WebRTC Audio Processing (HPF + AEC3 + AGC2).
 #
-# The CMake port is added as a subproject. Two things have to be arranged before
-# `add_subdirectory` accepts it:
+# The CMake port is added as a subproject. Three things have to be arranged
+# before `add_subdirectory` works on all three ABIs:
 #   1. its `abseil-cpp/` submodule directory has to exist, because the port does
 #      `add_subdirectory(abseil-cpp)`;
-#   2. `webrtc/CMakeLists.txt` passes `-mfloat-abi=soft` whenever NEON is on,
-#      which aarch64 clang rejects outright. The flag only makes sense for 32-bit
-#      ARM, so the guard is narrowed to that case.
+#   2. the ASM language has to be enabled, or the two 32-bit ARM kernels are
+#      silently dropped and the link fails;
+#   3. three build defects in its CMake files are corrected in place
+#      (``-mfloat-abi=soft` on aarch64, the missing AVX2 FIR source on x86, and
+#      the missing `-mavx2` flag) - see PatchWebRtcApm.cmake.
 # ---------------------------------------------------------------------------
 # The archive of that repository carries `abseil-cpp/` as an empty directory
 # (GitHub turns submodule entries into empty folders), so the placeholder has to
@@ -137,16 +139,9 @@ if(NOT EXISTS "${SUI_APM_SRC}/abseil-cpp/CMakeLists.txt")
     file(CREATE_LINK "${SUI_ABSEIL_SRC}" "${SUI_APM_SRC}/abseil-cpp" SYMBOLIC)
 endif()
 
-set(_sui_apm_cmake "${SUI_APM_SRC}/webrtc/CMakeLists.txt")
-file(READ "${_sui_apm_cmake}" _sui_apm_text)
-string(REPLACE
-    "if (have_neon)\n    add_compile_options(-mfloat-abi=soft)"
-    "if (have_neon AND have_armv7)\n    add_compile_options(-mfloat-abi=soft)"
-    _sui_apm_patched "${_sui_apm_text}")
-if(NOT _sui_apm_text STREQUAL _sui_apm_patched)
-    file(WRITE "${_sui_apm_cmake}" "${_sui_apm_patched}")
-    message(STATUS "Sui: patched webrtc CMakeLists (arm64 -mfloat-abi=soft guard)")
-endif()
+# Build defects in the pinned APM tree are corrected here; see the module for
+# what each fix is for and why it has to be textual.
+include("${CMAKE_CURRENT_LIST_DIR}/PatchWebRtcApm.cmake")
 
 # 32-bit ARM builds two of APM's kernels as hand written assembly
 # (`complex_bit_reverse_arm.S`, `filter_ar_fast_q12_armv7.S`). Without the ASM
