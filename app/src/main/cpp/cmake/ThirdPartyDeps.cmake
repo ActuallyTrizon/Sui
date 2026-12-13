@@ -148,6 +148,12 @@ if(NOT _sui_apm_text STREQUAL _sui_apm_patched)
     message(STATUS "Sui: patched webrtc CMakeLists (arm64 -mfloat-abi=soft guard)")
 endif()
 
+# 32-bit ARM builds two of APM's kernels as hand written assembly
+# (`complex_bit_reverse_arm.S`, `filter_ar_fast_q12_armv7.S`). Without the ASM
+# language enabled CMake silently drops those sources and the shared library
+# fails to link with `undefined symbol: WebRtcSpl_ComplexBitReverse`.
+enable_language(ASM)
+
 set(BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
 add_subdirectory("${SUI_APM_SRC}" "${CMAKE_BINARY_DIR}/third_party/webrtc_apm" EXCLUDE_FROM_ALL)
 
