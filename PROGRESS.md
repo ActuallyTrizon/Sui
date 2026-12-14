@@ -115,6 +115,50 @@ Living status file. Updated after every completed task.
 - `c++ -fsyntax-only` on `sui_jni.cpp` and `oboe_audio_io.cpp` against the Oboe/JNI shims: clean
 - `./gradlew assembleDebug`: **not run here** (no JDK/SDK in this sandbox). CI is the gate.
 
+## 0.2.0 Phase 2 — capture rules, waveform envelope, native playback engine
+
+### Capture
+
+- [x] Re-checked against the real-time rules: the Oboe callback only copies into a lock-free
+      SPSC ring; the DSP thread re-blocks arbitrary bursts into exact 480-sample frames; the
+      writer thread owns the container and all file I/O. No allocation, mutex, JNI call or disk
+      access happens in `onAudioReady`.
+- [x] `PeakEnvelope`: the waveform is accumulated on the DSP thread while recording. 100 buckets,
+      halving its resolution whenever they fill, so a take of any length keeps a full profile
+      without allocating. Ready the moment `stop()` joins the DSP thread.
+- [x] `nativeGetRecordingPeaks()` exposes that envelope; phase 3 stores it with the take so the
+      Library never decodes a file to draw a waveform again.
+- [x] `nativeSetInputDeviceId()` moves a running capture to another `AudioDeviceInfo` endpoint by
+      reopening the input stream; 0 returns to the platform default. The routing UI lands in
+      phase 3.
+
+### Playback (native)
+
+- [x] `PlaybackSource`: random-access decode of Ogg/Opus (opusfile) and PCM WAV (16/24 bit, mono
+      or stereo) into mono 48 kHz. Sample-accurate seek, header-only duration, clamping at the end.
+- [x] `PlaybackEngine`: decoder thread -> Sonic (0.5x-2.0x, pitch preserved) -> 80 ms lock-free ring
+      -> Oboe output. A-B looping wraps on the decoder thread, decoding stops at end of file, and
+      position/amplitude are atomics polled by the UI.
+- [x] Seek handshake: the output callback drops what is buffered before the decoder moves the
+      playhead, so a seek never replays up to 80 ms of the audio the user skipped.
+- [x] `OboePlaybackIO`: low latency first, power saving as the fallback, float or int16 device
+      format, and the stream is reopened on a route change.
+- [x] JNI: open/close, play/pause, seek, speed, A-B loop, state snapshot, amplitude, last error.
+- [x] `PlaybackController` rewritten on the native engine with the same public API, so the player
+      UI did not change. Media3 and ExoPlayer are removed from the build entirely: playback no
+      longer depends on the platform Opus decoder.
+
+### Verification
+
+- Host harness `/tmp/playback_test.cpp` (not committed): 35 checks, 0 failures. It covers the
+  envelope (density, merging, bucket peaks), WAV decode (duration, full-length reads, silence,
+  clamped seeks), Opus decode (a real file produced through the offline renderer, duration, seek),
+  and the engine (audible output, pause holding position, seek rewinding, 2x advancing the source
+  twice as fast, speed clamping, A-B loop staying inside the region, close releasing the file).
+- `c++ -fsyntax-only` on `sui_jni.cpp`, `oboe_audio_io.cpp` and `oboe_playback_io.cpp` against the
+  Oboe/JNI shims: clean.
+- `./gradlew assembleDebug`: **not run here** (no JDK/SDK in this sandbox). CI is the gate.
+
 ## Architecture notes
 
 **Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.1,

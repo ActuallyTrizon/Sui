@@ -103,7 +103,7 @@ cmake --build build/host
   ▲
 ┌─┴────────────────────── Kotlin media path ──────────────────────────────────┐
 │ RecordingLibrary    scan folder ─▶ native probe ─▶ native peak envelope     │
-│ PlaybackController  Media3/ExoPlayer: seek · 0.5x–2.0x · A-B loop · marks   │
+│ PlaybackController  native Oboe + opusfile + Sonic: seek · speed · A-B loop │
 │ RecordingExporter   FileProvider share · SAF export                         │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -144,8 +144,8 @@ with the app rather than with the file.
 
 ## Known limits
 
-- Opus playback uses the platform decoder (present on Android 10+ and on many older devices); WAV
-  always plays.
+- Playback decodes `.opus` and 48 kHz WAV natively, so it no longer depends on the device's Opus
+  decoder. Other WAV rates are refused rather than resampled.
 - Offline re-render accepts 48 kHz WAV input — what Sui itself records — and refuses anything else
   instead of resampling silently.
 - The A-B loop is enforced on a 100 ms tick, so the B point can overshoot by up to one tick.

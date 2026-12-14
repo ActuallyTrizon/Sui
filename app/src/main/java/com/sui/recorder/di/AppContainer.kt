@@ -51,7 +51,7 @@ class AppContainer(context: Context) {
 
     /** Playback lives for the process, so a take keeps playing across tabs. */
     val playbackController: PlaybackController by lazy {
-        PlaybackController(appContext)
+        PlaybackController()
     }
 
     val recordingExporter: RecordingExporter by lazy {

@@ -56,6 +56,7 @@ bool RecordingPipeline::start(const std::string& path, const RecordingConfig& co
     samplesEncoded_.store(0);
     writerDone_.store(false);
     paused_.store(false);
+    envelope_.reset();
 
     if (useOgg_) {
         if (!openEncoder(config)) {
@@ -228,6 +229,10 @@ void RecordingPipeline::dspLoop() {
             monitor_.write(frame, kFrameSize);
         }
 
+        // The Library's waveform is built here, from the samples that were just
+        // encoded, so opening the Library never has to decode a file again.
+        envelope_.pushFrame(frame, kFrameSize);
+
         // Level metering: RMS normalised to full scale, with a light
         // exponential smoothing so the visualiser does not twitch per frame.
         float sumSquares = 0.0f;
@@ -298,6 +303,18 @@ void RecordingPipeline::writerLoop() {
     } else {
         wav_.close();
     }
+}
+
+std::vector<float> RecordingPipeline::peaks() {
+    std::vector<float> out;
+    // Reading the envelope while capture is running would race with the DSP
+    // thread that fills it; the caller only asks once the take is saved.
+    if (running_.load(std::memory_order_relaxed)) return out;
+
+    envelope_.finish();
+    const int count = envelope_.size();
+    out.assign(envelope_.data(), envelope_.data() + count);
+    return out;
 }
 
 PipelineStats RecordingPipeline::stats() const {

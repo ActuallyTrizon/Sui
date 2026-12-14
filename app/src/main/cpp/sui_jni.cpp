@@ -5,8 +5,10 @@
 #include <vector>
 
 #include "engine/oboe_audio_io.h"
+#include "engine/oboe_playback_io.h"
 #include "sui/dsp_tuning.h"
 #include "sui/media_io.h"
+#include "sui/playback_engine.h"
 #include "sui/recording_pipeline.h"
 
 namespace {
@@ -23,6 +25,11 @@ struct Runtime {
     sui::RecordingPipeline pipeline;
     sui::OboeAudioIO io{pipeline};
     sui::RecordingConfig config;
+
+    // One player per process, like the recorder: opening another take re-points
+    // the engine instead of building a second Oboe stream.
+    sui::PlaybackEngine player;
+    sui::OboePlaybackIO playbackIo{player};
 };
 
 Runtime& runtime() {
@@ -212,6 +219,117 @@ jfloatArray nativeSetDspConfig(JNIEnv* env, jclass /*clazz*/, jboolean voiceIsol
     return tuningToJava(env, tuning);
 }
 
+/// Selects the capture endpoint; 0 returns to the platform default.
+jboolean nativeSetInputDeviceId(JNIEnv* /*env*/, jclass /*clazz*/, jint deviceId) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
+    return runtime().io.setInputDeviceId(deviceId) ? JNI_TRUE : JNI_FALSE;
+}
+
+/// Waveform envelope of the take that just finished; empty while recording.
+jfloatArray nativeGetRecordingPeaks(JNIEnv* env, jclass /*clazz*/) {
+    const std::vector<float> peaks = runtime().pipeline.peaks();
+    const jint count = static_cast<jint>(peaks.size());
+    jfloatArray result = env->NewFloatArray(count);
+    if (result != nullptr && count > 0) {
+        env->SetFloatArrayRegion(result, 0, count, peaks.data());
+    }
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// Native playback.
+//
+// The engine owns the decoder thread and the ring; the Oboe output stream only
+// exists while a take is open. Opening a second take closes the first, so the
+// player never holds two file handles.
+// ---------------------------------------------------------------------------
+
+/// Returns an empty string on success, otherwise the reason it failed.
+jstring nativePlaybackOpen(JNIEnv* env, jclass /*clazz*/, jstring path) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
+    Runtime& rt = runtime();
+
+    rt.playbackIo.stop();
+    rt.player.close();
+
+    const std::string target = fromJavaString(env, path);
+    if (target.empty()) return toJavaString(env, "missing path");
+
+    std::string error;
+    if (!rt.player.open(target, &error)) {
+        return toJavaString(env, error.empty() ? std::string("cannot open recording") : error);
+    }
+    if (!rt.playbackIo.start()) {
+        const std::string ioError = rt.playbackIo.lastError();
+        rt.player.close();
+        return toJavaString(env, ioError.empty() ? std::string("cannot open audio output")
+                                                 : ioError);
+    }
+    return toJavaString(env, std::string());
+}
+
+jboolean nativePlaybackClose(JNIEnv* /*env*/, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
+    Runtime& rt = runtime();
+    rt.playbackIo.stop();
+    rt.player.close();
+    return JNI_TRUE;
+}
+
+jboolean nativePlaybackSetPlaying(JNIEnv* /*env*/, jclass /*clazz*/, jboolean playing) {
+    Runtime& rt = runtime();
+    if (!rt.player.isOpen()) return JNI_FALSE;
+    if (playing == JNI_TRUE) {
+        rt.player.play();
+    } else {
+        rt.player.pause();
+    }
+    return JNI_TRUE;
+}
+
+jboolean nativePlaybackSeekTo(JNIEnv* /*env*/, jclass /*clazz*/, jlong positionMs) {
+    return runtime().player.seekTo(positionMs) ? JNI_TRUE : JNI_FALSE;
+}
+
+/// A-B region; pass -1 for both to clear it.
+void nativePlaybackSetLoop(JNIEnv* /*env*/, jclass /*clazz*/, jlong startMs, jlong endMs) {
+    runtime().player.setLoop(startMs, endMs);
+}
+
+jfloat nativePlaybackSetSpeed(JNIEnv* /*env*/, jclass /*clazz*/, jfloat speed) {
+    return runtime().player.setSpeed(speed);
+}
+
+/**
+ * {positionMs, durationMs, playing, ended, bufferedMs}
+ *
+ * Polled at ~10 Hz by the player's ticker, so it is a plain snapshot rather
+ * than a callback-from-native registration.
+ */
+jlongArray nativePlaybackState(JNIEnv* env, jclass /*clazz*/) {
+    const sui::PlaybackEngine& player = runtime().player;
+    const jlong values[5] = {
+        static_cast<jlong>(player.positionMs()),
+        static_cast<jlong>(player.durationMs()),
+        player.isPlaying() ? 1 : 0,
+        player.isEnded() ? 1 : 0,
+        static_cast<jlong>(player.bufferedMs()),
+    };
+    jlongArray result = env->NewLongArray(5);
+    if (result != nullptr) {
+        env->SetLongArrayRegion(result, 0, 5, values);
+    }
+    return result;
+}
+
+jfloat nativePlaybackAmplitude(JNIEnv* /*env*/, jclass /*clazz*/) {
+    return runtime().player.amplitude();
+}
+
+jstring nativePlaybackError(JNIEnv* env, jclass /*clazz*/) {
+    return toJavaString(env, runtime().player.lastError());
+}
+
 // ---------------------------------------------------------------------------
 // Metering.
 // ---------------------------------------------------------------------------
@@ -348,6 +466,19 @@ const JNINativeMethod kMethods[] = {
     {"nativeIsPaused", "()Z", reinterpret_cast<void*>(nativeIsPaused)},
     {"nativeSetMonitorEnabled", "(Z)Z", reinterpret_cast<void*>(nativeSetMonitorEnabled)},
     {"nativeSetDspConfig", "(ZZZZFIFF)[F", reinterpret_cast<void*>(nativeSetDspConfig)},
+    {"nativeSetInputDeviceId", "(I)Z", reinterpret_cast<void*>(nativeSetInputDeviceId)},
+    {"nativeGetRecordingPeaks", "()[F", reinterpret_cast<void*>(nativeGetRecordingPeaks)},
+    {"nativePlaybackOpen", "(Ljava/lang/String;)Ljava/lang/String;",
+     reinterpret_cast<void*>(nativePlaybackOpen)},
+    {"nativePlaybackClose", "()Z", reinterpret_cast<void*>(nativePlaybackClose)},
+    {"nativePlaybackSetPlaying", "(Z)Z", reinterpret_cast<void*>(nativePlaybackSetPlaying)},
+    {"nativePlaybackSeekTo", "(J)Z", reinterpret_cast<void*>(nativePlaybackSeekTo)},
+    {"nativePlaybackSetLoop", "(JJ)V", reinterpret_cast<void*>(nativePlaybackSetLoop)},
+    {"nativePlaybackSetSpeed", "(F)F", reinterpret_cast<void*>(nativePlaybackSetSpeed)},
+    {"nativePlaybackState", "()[J", reinterpret_cast<void*>(nativePlaybackState)},
+    {"nativePlaybackAmplitude", "()F", reinterpret_cast<void*>(nativePlaybackAmplitude)},
+    {"nativePlaybackError", "()Ljava/lang/String;",
+     reinterpret_cast<void*>(nativePlaybackError)},
     {"nativeGetAmplitude", "()F", reinterpret_cast<void*>(nativeGetAmplitude)},
     {"nativeGetPeak", "()F", reinterpret_cast<void*>(nativeGetPeak)},
     {"nativeGetSpeechProbability", "()F",

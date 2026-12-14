@@ -30,6 +30,8 @@ add_library(sui_dsp STATIC
     sui_dsp/src/dsp_chain.cpp
     sui_dsp/src/media_io.cpp
     sui_dsp/src/ogg_muxer.cpp
+    sui_dsp/src/playback_engine.cpp
+    sui_dsp/src/playback_source.cpp
     sui_dsp/src/recording_pipeline.cpp
 )
 target_include_directories(sui_dsp PUBLIC "${CMAKE_CURRENT_LIST_DIR}/sui_dsp/include")
@@ -46,6 +48,7 @@ target_compile_options(sui_dsp PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-para
 if(NOT SUI_HOST_BUILD)
     add_library(sui_engine STATIC
         engine/oboe_audio_io.cpp
+        engine/oboe_playback_io.cpp
     )
     target_include_directories(sui_engine PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
     target_link_libraries(sui_engine PUBLIC sui_dsp)

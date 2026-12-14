@@ -104,11 +104,6 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Playback. Media3 decodes Ogg/Opus and WAV through the platform codecs and
-    // provides the time-stretching ExoPlayer needs for pitch-preserving speed.
-    // v0.2.0 replaces it with the native Oboe + opusfile engine in Phase 2.
-    implementation(libs.androidx.media3.exoplayer)
-
     // Reactive storage: the library index, tags and bookmarks.
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)

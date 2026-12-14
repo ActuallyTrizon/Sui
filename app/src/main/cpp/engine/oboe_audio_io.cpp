@@ -62,6 +62,31 @@ bool OboeAudioIO::start(oboe::InputPreset preset, bool monitor) {
     return true;
 }
 
+bool OboeAudioIO::setInputDeviceId(int deviceId) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (deviceId < 0) deviceId = 0;
+    deviceId_ = deviceId;
+
+    // Not running: the value is picked up by the next start().
+    if (!running_.load()) return true;
+
+    // Running: move the stream to the new endpoint. The capture ring keeps the
+    // audio that was already queued, so the seam is a few milliseconds wide.
+    if (input_ != nullptr) {
+        input_->requestStop();
+        input_->close();
+        input_.reset();
+    }
+    if (!openInputLocked() || input_ == nullptr ||
+        input_->requestStart() != oboe::Result::OK) {
+        lastError_ = "could not reopen capture on the selected input";
+        running_.store(false);
+        closeLocked();
+        return false;
+    }
+    return true;
+}
+
 void OboeAudioIO::stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!running_.exchange(false)) {
@@ -103,6 +128,9 @@ bool OboeAudioIO::openInputLocked() {
         ->setInputPreset(preset_)
         ->setDataCallback(this)
         ->setErrorCallback(this);
+
+    // 0 is Oboe's "default endpoint", which is what an unset selection means.
+    if (deviceId_ > 0) builder.setDeviceId(deviceId_);
 
     const oboe::Result result = builder.openStream(input_);
     if (result != oboe::Result::OK || input_ == nullptr) {

@@ -229,6 +229,76 @@ object NativeEngine {
         }.getOrNull()
     }
 
+    // --- device routing ------------------------------------------------------
+
+    /**
+     * Selects the capture endpoint by `AudioDeviceInfo` id; 0 uses the platform
+     * default. A running take moves to the new endpoint.
+     */
+    fun setInputDeviceId(deviceId: Int): Boolean = guarded { nativeSetInputDeviceId(deviceId) }
+
+    /**
+     * Waveform envelope of the take that just finished, one value per bucket.
+     *
+     * The DSP thread builds it while recording, so this is a copy of an array
+     * that already exists rather than a decode of the saved file. Empty while a
+     * recording is running.
+     */
+    fun recordingPeaks(): FloatArray {
+        if (!loaded) return FloatArray(0)
+        return runCatching { nativeGetRecordingPeaks() }.getOrDefault(FloatArray(0))
+    }
+
+    // --- native playback -----------------------------------------------------
+
+    /**
+     * Points the native player at [path] and opens the output stream.
+     *
+     * @return null on success, otherwise a user-facing reason it failed
+     */
+    fun playbackOpen(path: String): String? {
+        if (!loaded) return UNAVAILABLE
+        return runCatching { nativePlaybackOpen(path) }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    fun playbackClose(): Boolean = guarded { nativePlaybackClose() }
+
+    fun playbackSetPlaying(playing: Boolean): Boolean =
+        guarded { nativePlaybackSetPlaying(playing) }
+
+    fun playbackSeekTo(positionMs: Long): Boolean = guarded { nativePlaybackSeekTo(positionMs) }
+
+    /** A-B loop region; pass -1 for both bounds to clear it. */
+    fun playbackSetLoop(startMs: Long, endMs: Long) {
+        if (!loaded) return
+        runCatching { nativePlaybackSetLoop(startMs, endMs) }
+    }
+
+    /** Returns the speed actually applied after clamping. */
+    fun playbackSetSpeed(speed: Float): Float =
+        if (loaded) runCatching { nativePlaybackSetSpeed(speed) }.getOrDefault(1f) else 1f
+
+    /**
+     * {positionMs, durationMs, playing, ended, bufferedMs}, or null when the
+     * engine is unavailable.
+     */
+    fun playbackState(): LongArray? = if (loaded) {
+        runCatching { nativePlaybackState() }.getOrNull()
+    } else {
+        null
+    }
+
+    fun playbackAmplitude(): Float =
+        if (loaded) runCatching { nativePlaybackAmplitude() }.getOrDefault(0f) else 0f
+
+    fun playbackError(): String = if (loaded) {
+        runCatching { nativePlaybackError() }.getOrDefault("")
+    } else {
+        ""
+    }
+
     private fun guarded(block: () -> Boolean): Boolean =
         if (loaded) runCatching(block).getOrDefault(false) else false
 
@@ -300,6 +370,39 @@ object NativeEngine {
         agcTargetDb: Float,
         noiseSuppression: Float,
     ): FloatArray
+
+    @JvmStatic
+    external fun nativeSetInputDeviceId(deviceId: Int): Boolean
+
+    @JvmStatic
+    external fun nativeGetRecordingPeaks(): FloatArray
+
+    @JvmStatic
+    external fun nativePlaybackOpen(path: String): String
+
+    @JvmStatic
+    external fun nativePlaybackClose(): Boolean
+
+    @JvmStatic
+    external fun nativePlaybackSetPlaying(playing: Boolean): Boolean
+
+    @JvmStatic
+    external fun nativePlaybackSeekTo(positionMs: Long): Boolean
+
+    @JvmStatic
+    external fun nativePlaybackSetLoop(startMs: Long, endMs: Long)
+
+    @JvmStatic
+    external fun nativePlaybackSetSpeed(speed: Float): Float
+
+    @JvmStatic
+    external fun nativePlaybackState(): LongArray
+
+    @JvmStatic
+    external fun nativePlaybackAmplitude(): Float
+
+    @JvmStatic
+    external fun nativePlaybackError(): String
 
     @JvmStatic
     external fun nativeGetAmplitude(): Float

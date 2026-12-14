@@ -6,10 +6,12 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "sui/dsp_chain.h"
 #include "sui/dsp_tuning.h"
 #include "sui/ogg_muxer.h"
+#include "sui/peak_envelope.h"
 #include "sui/ring_buffer.h"
 #include "sui/wav_writer.h"
 
@@ -109,6 +111,15 @@ public:
 
     [[nodiscard]] PipelineStats stats() const;
 
+    /**
+     * Waveform envelope of the take that was just captured, one value per bucket
+     * in [0, 1], built on the DSP thread while recording.
+     *
+     * Only valid after `stop()`: during capture the DSP thread is still writing
+     * to it. Returns an empty vector while a session is running.
+     */
+    [[nodiscard]] std::vector<float> peaks();
+
     /// Total frames delivered to the container, for duration display.
     [[nodiscard]] std::uint64_t framesWritten() const noexcept {
         return samplesEncoded_.load(std::memory_order_relaxed) / kFrameSize;
@@ -152,6 +163,7 @@ private:
     std::condition_variable writerCv_;
 
     DspChain chain_;
+    PeakEnvelope envelope_;
     OpusEncoder* encoder_ = nullptr;
     RecordingConfig config_{};
 

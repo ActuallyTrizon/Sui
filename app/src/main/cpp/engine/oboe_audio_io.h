@@ -39,6 +39,17 @@ public:
 
     void stop();
 
+    /**
+     * Selects the capture endpoint by `AudioDeviceInfo.getId()`.
+     *
+     * 0 means "let the platform choose". While a stream is running the input is
+     * reopened on the new endpoint; the ring buffers absorb the seam, and a
+     * reopen that fails stops capture rather than silently recording from the
+     * old device.
+     */
+    bool setInputDeviceId(int deviceId);
+
+    [[nodiscard]] int inputDeviceId() const noexcept { return deviceId_; }
     [[nodiscard]] bool isRunning() const noexcept { return running_.load(); }
     [[nodiscard]] int deviceSampleRate() const noexcept { return deviceRate_; }
     [[nodiscard]] int inputPreset() const noexcept { return static_cast<int>(preset_); }
@@ -74,6 +85,8 @@ private:
 
     oboe::InputPreset preset_ = oboe::InputPreset::VoiceRecognition;
     bool monitor_ = false;
+    /// 0 = default endpoint; otherwise an AudioDeviceInfo id.
+    int deviceId_ = 0;
 
     int deviceRate_ = 0;
     int deviceChannels_ = 1;
