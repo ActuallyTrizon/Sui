@@ -150,7 +150,7 @@ Living status file. Updated after every completed task.
 
 ### Verification
 
-- Host harness `/tmp/playback_test.cpp` (not committed): 35 checks, 0 failures. It covers the
+- Host harness `/tmp/playback_test.cpp` (not committed): 37 checks, 0 failures. It covers the
   envelope (density, merging, bucket peaks), WAV decode (duration, full-length reads, silence,
   clamped seeks), Opus decode (a real file produced through the offline renderer, duration, seek),
   and the engine (audible output, pause holding position, seek rewinding, 2x advancing the source
