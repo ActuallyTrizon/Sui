@@ -94,6 +94,10 @@ fun LibraryScreen(
 
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+
+    // Re-sync with the folder whenever the Library screen enters composition,
+    // so a file copied in while Sui was running shows up on returning here.
+    LaunchedEffect(Unit) { viewModel.refresh() }
     val noticeText = notice?.let { messageFor(it) }
 
     LaunchedEffect(notice, noticeText) {
@@ -174,7 +178,7 @@ fun LibraryScreen(
                             onOpen = {
                                 if (isCurrent) viewModel.togglePlayback() else viewModel.open(entry)
                             },
-                            onShare = { context.startActivity(viewModel.shareIntent(entry)) },
+                            onShare = { runCatching { context.startActivity(viewModel.shareIntent(entry)) } },
                             onExport = { uri -> viewModel.exportTo(entry, uri) },
                             onReRender = { viewModel.reRender(entry) },
                             onDelete = { viewModel.delete(entry) },
@@ -206,7 +210,7 @@ fun LibraryScreen(
             onRemoveBookmark = viewModel::removeBookmark,
             onRename = viewModel::rename,
             onDelete = viewModel::delete,
-            onShare = { entry -> context.startActivity(viewModel.shareIntent(entry)) },
+            onShare = { entry -> runCatching { context.startActivity(viewModel.shareIntent(entry)) } },
             onReRender = viewModel::reRender,
         )
     }

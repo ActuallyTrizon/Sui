@@ -2,10 +2,12 @@ package com.sui.recorder.core.playback
 
 import com.sui.recorder.core.library.RecordingEntry
 import com.sui.recorder.core.nativebridge.NativeEngine
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +54,12 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    // Native open/close run one at a time, in call order: a quick close then
+    // open of another take must never let the close land after the open.
+    private val playbackDispatcher = Executors
+        .newSingleThreadExecutor { runnable -> Thread(runnable, "sui-playback-io") }
+        .asCoroutineDispatcher()
+
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
@@ -70,7 +78,7 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
         )
 
         scope.launch {
-            val error = withContext(Dispatchers.IO) { engine.playbackOpen(entry.path) }
+            val error = withContext(playbackDispatcher) { engine.playbackOpen(entry.path) }
             if (_state.value.entry?.path != entry.path) return@launch // a newer open won
 
             if (error != null) {
@@ -100,7 +108,12 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
     }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
+        val duration = _state.value.durationMs
+        val clamped = if (duration > 0L) {
+            positionMs.coerceIn(0L, duration)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
         engine.playbackSeekTo(clamped)
         _state.update { it.copy(positionMs = clamped) }
     }
@@ -137,7 +150,7 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
     fun release() {
         stopTicker()
         scope.launch {
-            withContext(Dispatchers.IO) { engine.playbackClose() }
+            withContext(playbackDispatcher) { engine.playbackClose() }
         }
         _state.value = PlaybackState()
     }

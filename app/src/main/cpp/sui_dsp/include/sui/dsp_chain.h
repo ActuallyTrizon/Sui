@@ -69,6 +69,10 @@ public:
     /// Drops adaptive state without changing configuration (e.g. after pause).
     void resetAdaptiveState();
 
+    /// Control thread: schedules the same reset for the next frame, so it
+    /// never races the DSP thread that owns the stages.
+    void requestReset();
+
 private:
     void releaseStages() noexcept;
     bool buildStages(const DspTuning& tuning) noexcept;
@@ -77,6 +81,7 @@ private:
     DspTuning requested_{};
     DspTuning active_{};
     bool tuningDirty_ = false;
+    bool resetRequested_ = false;
 
     /// High-pass filter + AEC3. Always present unless the graph is bypassed.
     webrtc::AudioProcessing* captureApm_ = nullptr;

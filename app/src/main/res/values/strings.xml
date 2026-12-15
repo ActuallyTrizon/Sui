@@ -112,8 +112,6 @@
 
     <string name="settings_vad_threshold">VAD threshold</string>
     <string name="settings_vad_threshold_desc">RNNoise voice activity gate</string>
-    <string name="settings_aec_tail">AEC tail</string>
-    <string name="settings_aec_tail_desc">Echo filter length in milliseconds</string>
     <string name="settings_agc_target">AGC target</string>
     <string name="settings_agc_target_desc">Automatic gain target level</string>
     <string name="settings_ns_strength">Noise suppression</string>
@@ -167,6 +165,7 @@
     <string name="recording_bookmark">Bookmark</string>
     <string name="recording_state_with_bookmarks">%1$s · %2$d bookmark(s)</string>
     <string name="recording_error_start">Could not start the recorder. Check microphone access and try again.</string>
+    <string name="recording_error_permission">Microphone permission is required to record.</string>
     <string name="recording_error_route">Could not open the selected input. The take was saved.</string>
 
     <string name="cd_record">Start recording</string>

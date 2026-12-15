@@ -122,6 +122,10 @@ private:
 
     mutable std::mutex errorMutex_;
     std::string error_;
+
+    // Guards the position bookkeeping (seek base, played frames, speed) so a
+    // speed change rebases the playhead atomically with respect to seeks.
+    mutable std::mutex positionMutex_;
 };
 
 } // namespace sui

@@ -50,7 +50,6 @@ import com.sui.recorder.R
 import com.sui.recorder.core.device.InputRouting
 import com.sui.recorder.core.model.AccentPreset
 import com.sui.recorder.core.model.AppSettings
-import com.sui.recorder.core.model.DspSettings
 import com.sui.recorder.core.model.EncodingSettings
 import com.sui.recorder.core.model.InputSource
 import com.sui.recorder.core.model.OpusApplication
@@ -308,15 +307,6 @@ private fun DspSection(settings: AppSettings, viewModel: SettingsViewModel) {
             onValueChangeFinished = viewModel::setVadThreshold,
         )
         SettingSlider(
-            title = stringResource(R.string.settings_aec_tail),
-            description = stringResource(R.string.settings_aec_tail_desc),
-            value = settings.dsp.aecTailMs.toFloat(),
-            valueRange = DspSettings.AEC_TAIL_MIN.toFloat()..DspSettings.AEC_TAIL_MAX.toFloat(),
-            formatValue = { "${it.roundToInt()} ms" },
-            steps = AEC_TAIL_STEPS,
-            onValueChangeFinished = { viewModel.setAecTailMs(it.roundToInt()) },
-        )
-        SettingSlider(
             title = stringResource(R.string.settings_agc_target),
             description = stringResource(R.string.settings_agc_target_desc),
             value = settings.dsp.agcTargetDb,
@@ -495,5 +485,4 @@ private fun AboutSection() {
 
 private const val DISABLED_ALPHA = 0.45f
 private const val NAMING_DEBOUNCE_MS = 350L
-private const val AEC_TAIL_STEPS = 23
 private const val BITRATE_STEPS = 13

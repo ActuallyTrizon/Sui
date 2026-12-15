@@ -1,0 +1,100 @@
+Sui 0.2.1 bug and edge-case checklist
+=====================================
+
+Found by reading the 0.2.0 codebase after the CI build went green.
+
+Service and session
+-------------------
+[x] 1. Recorder start blocks the main thread.
+       `RecordingForegroundService.beginSession()` runs `settings.first()`,
+       `RecordingStorage.newRecording()` and the blocking `NativeEngine.startRecording()`
+       on `Dispatchers.Main.immediate`. On a slow device this can stall the UI or ANR.
+       Fix: build and open the session on `Dispatchers.IO`; if a stop cancels the
+       coroutine while the engine is opening, stop the engine in a `CancellationException`
+       handler.
+
+[x] 2. Bookmark counter can overcount.
+       `RecordingRepository.addBookmark()` silently merges markers closer than 250 ms,
+       but the service increments `bookmarkCount` unconditionally. The timer line and
+       notification then show a count that does not match the bookmark list.
+       Fix: `addBookmark()` returns whether a marker was inserted; the service only
+       increments on `true`. Also serialize the check-and-insert with a mutex so two
+       quick taps cannot both insert.
+
+[x] 3. `RecordingController.start()` had no state guard.
+       Repeated start commands were only filtered in the service. Guard directly in
+       the controller so an Active/Starting/Stopping session cannot be started twice.
+
+Settings
+--------
+[x] 4. Settings DSP changes were not applied to a running take.
+       Only `RecorderViewModel.updateDsp()` called `NativeEngine.setDspConfig()` and
+       updated session tags. Changing VAD, AGC target, noise suppression, voice
+       isolation, echo cancel or raw bypass in Settings while recording left the
+       running graph (and its saved DSP tags) on the old values.
+       Fix: `SettingsViewModel.edit()` applies the new DSP settings and tags to the
+       live session when the DSP block actually changed.
+
+[x] 5. AEC tail slider was inert.
+       `DspChain::buildStages()` never read `aecTailMs`; WebRTC AEC3 sizes its own
+       filter and the APM config exposes no tail-length knob. The slider in Settings
+       promised a control that did nothing. Fix: remove the slider and its strings
+       from the UI; keep the stored `aecTailMs` field for preference compatibility.
+
+[x] 6. Input routing availability used the wrong microphone flag for "Top mic".
+       `InputRouting.isAvailable()` called `builtInMic(inputs, preferTop = false)` for
+       both mic sources. Fix: pass the real preference.
+
+Recordings and library
+----------------------
+[x] 7. Reconcile kept a stale duration when a file changed size.
+       `RecordingRepository.reconcile()` called `snapshot(file, tags, row.durationMs)`
+       for a changed file, so the old duration won over the freshly probed container.
+       Fix: pass `0L` so `snapshot()` uses the probe duration.
+
+[x] 8. Library did not rescan when returning to the tab.
+       The folder is authoritative, but `refresh()` ran only once per ViewModel.
+       A file added over MTP/adb while Sui was running did not appear until restart.
+       Fix: trigger `refresh()` when the Library screen enters composition.
+
+[x] 9. Share could crash on a missing chooser or fallback folder.
+       `startActivity(viewModel.shareIntent(entry))` was unguarded, and the internal
+       fallback recordings folder was not exposed by FileProvider. Fix: guard the
+       launch and add a `files-path` entry for `Sui/` to `file_paths.xml`.
+
+Playback
+--------
+[x] 10. Open/close race could close the newly opened take.
+        `PlaybackController.release()` and `open()` both dispatched native calls on
+        multi-threaded `Dispatchers.IO`, so a close could run after the next open.
+        Fix: serialize native open/close on a single-threaded dispatcher.
+
+[x] 11. Seek was not clamped to the recording duration.
+
+[x] 12. Playhead jumped when speed changed.
+        `PlaybackEngine::positionMs()` scaled all played frames by the current speed,
+        so changing 1x -> 2x doubled the whole elapsed position. Fix: rebase the
+        position when the speed changes, under a position mutex.
+
+Native edge cases
+-----------------
+[x] 13. Pause/resume reset raced the DSP thread.
+        `RecordingPipeline::resume()` called `DspChain::resetAdaptiveState()` directly,
+        which freed and rebuilt APM/RNNoise while the DSP thread could already be in
+        `process()` after `paused_` was cleared. Fix: defer the reset through
+        `DspChain::requestReset()` so it happens on the DSP thread at the next frame
+        boundary, like normal tuning changes.
+
+[x] 14. Uppercase `.WAV` files failed to play.
+        `PlaybackSource::open()` matched the extension case-sensitively. Fix:
+        case-insensitive `.wav` check; also skip the pad byte after an odd-sized
+        `fmt ` chunk.
+
+[x] 15. Stereo capture took only the left channel.
+        `OboeAudioIO::toMonoStaging()` copied channel 0 for float and int16 stereo
+        streams. Fix: average all channels.
+
+UI feedback
+-----------
+[x] 16. Denied microphone permission gave no feedback.
+        Fix: show a short toast when the permission request is denied.

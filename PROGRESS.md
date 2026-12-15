@@ -263,6 +263,37 @@ Living status file. Updated after every completed task.
 - `./gradlew assembleDebug`: **not run here** (no JDK/SDK in this sandbox). CI is the gate.
 - Untested on a device: FlowRow layouts, rename flow, Opus re-render output, About card image.
 
+## 0.2.1 — bug fixes and edge cases
+
+Full list with rationale in `checklist.txt`.
+
+- [x] Service opens the session on `Dispatchers.IO`; a stop that cancels the start
+      closes the engine instead of leaking a running session.
+- [x] Bookmark insertion returns whether a marker was added, is serialized, and the
+      service counter only increments on a real insert.
+- [x] Settings DSP changes apply to a running take (and its saved tags) through
+      `NativeEngine.setDspConfig`; appearance/encoding changes do not trigger a rebuild.
+- [x] Removed the inert AEC tail slider (AEC3 sizes its own filter).
+- [x] Correct `MicTop` availability lookup.
+- [x] Folder reconcile no longer keeps an old duration for a changed file; refresh is
+      serialized and runs when the Library screen enters composition.
+- [x] Share launch guarded; FileProvider also exposes the internal fallback folder.
+- [x] Playback open/close serialized on a single-thread dispatcher; seek clamped;
+      playhead rebased on speed change instead of rescaling elapsed time.
+- [x] Pause/resume adaptive reset is deferred to the DSP thread (`DspChain::requestReset`).
+- [x] Case-insensitive `.wav` playback, odd `fmt ` chunk pad handling, and stereo capture
+      downmix averages all channels.
+- [x] Toast when microphone permission is denied.
+
+### Verification
+
+- `python3 third_party_cache/check.py`: 53 source files, 170 strings, 43 Kotlin files — OK.
+- `g++ -std=c++17 -fsyntax-only -Wall -Wextra -Wpedantic` clean on the changed native
+  files using minimal header stubs for the missing opusfile/sonic/WebRTC headers (the
+  stubs were not committed).
+- `./gradlew assembleDebug`: not run here (no JDK/SDK). CI is the gate. No fix was
+  tested on a device.
+
 ## Architecture notes
 
 **Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.1,

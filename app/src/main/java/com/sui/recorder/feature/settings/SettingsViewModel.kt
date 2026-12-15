@@ -11,11 +11,14 @@ import com.sui.recorder.core.model.AppSettings
 import com.sui.recorder.core.model.InputSource
 import com.sui.recorder.core.model.OpusApplication
 import com.sui.recorder.core.model.OutputFormat
+import com.sui.recorder.core.library.toTags
 import com.sui.recorder.core.model.VisualizerStyle
 import com.sui.recorder.core.mode.ModeManager
 import com.sui.recorder.core.mode.PrivilegeMode
 import com.sui.recorder.core.mode.PrivilegeState
+import com.sui.recorder.core.nativebridge.NativeEngine
 import com.sui.recorder.core.session.RecordingController
+import com.sui.recorder.core.session.RecordingState
 import com.sui.recorder.di.AppContainer
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,7 +80,24 @@ class SettingsViewModel(
     fun dismissFallbackNotice() = modeManager.clearFallbackNotice()
 
     private fun edit(transform: AppSettings.() -> AppSettings) {
-        viewModelScope.launch { repository.update { it.transform() } }
+        viewModelScope.launch {
+            var dspChanged = false
+            var updated: AppSettings? = null
+            repository.update { current ->
+                val next = current.transform()
+                dspChanged = next.dsp != current.dsp
+                updated = next
+                next
+            }
+            val next = updated ?: return@launch
+            // DSP tuning written from Settings must reach a running take too,
+            // not only the next one. Other settings leave the graph alone so
+            // they do not trigger an AEC rebuild.
+            if (dspChanged && recordingController.state.value is RecordingState.Active) {
+                NativeEngine.setDspConfig(next.dsp)
+                recordingController.setSessionTags(next.dsp.toTags().map { it.token })
+            }
+        }
     }
 
     companion object {

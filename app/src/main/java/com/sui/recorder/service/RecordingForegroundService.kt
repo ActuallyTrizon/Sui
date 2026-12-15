@@ -30,15 +30,18 @@ import com.sui.recorder.core.session.RecordingController
 import com.sui.recorder.core.session.RecordingState
 import com.sui.recorder.core.session.RecordingStorage
 import com.sui.recorder.di.AppContainer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
@@ -126,35 +129,57 @@ class RecordingForegroundService : Service() {
         controller.publish(RecordingState.Starting)
 
         startJob = scope.launch {
-            val settings = container.settingsRepository.settings.first()
-            val destination = RecordingStorage.newRecording(this@RecordingForegroundService, settings)
+            // Opening the file and the Oboe streams blocks, so it must stay off
+            // the main thread. If a stop cancels this coroutine while the engine
+            // is opening, the engine still has to be closed.
+            val prepared = try {
+                withContext(Dispatchers.IO) {
+                    val settings = container.settingsRepository.settings.first()
+                    val destination = RecordingStorage.newRecording(this@RecordingForegroundService, settings)
+                    val format = settings.encoding.format
+                    val bitrateKbps = settings.encoding.bitrateKbps
 
-            format = settings.encoding.format
-            bitrateKbps = settings.encoding.bitrateKbps
+                    // Elevated mode is the only way to ask for a truly unprocessed input
+                    // path; Base Mode keeps the speech-recognition preset.
+                    val preset = if (container.modeManager.state.value.isElevated) {
+                        CapturePreset.Unprocessed
+                    } else {
+                        CapturePreset.VoiceRecognition
+                    }
 
-            // Elevated mode is the only way to ask for a truly unprocessed input
-            // path; Base Mode keeps the speech-recognition preset.
-            val preset = if (container.modeManager.state.value.isElevated) {
-                CapturePreset.Unprocessed
-            } else {
-                CapturePreset.VoiceRecognition
+                    // The endpoint is applied before the stream opens, so capture starts
+                    // on the selected device instead of being moved afterwards.
+                    val deviceId = InputRouting.resolve(this@RecordingForegroundService, settings.input)
+                    NativeEngine.setInputDeviceId(deviceId)
+
+                    val request = RecordingRequest(
+                        path = destination.absolutePath,
+                        format = format,
+                        bitrateKbps = bitrateKbps,
+                        voipOpus = settings.encoding.application == OpusApplication.Voip,
+                        preset = preset,
+                        monitor = false,
+                    )
+
+                    if (NativeEngine.startRecording(request, settings.dsp)) {
+                        PreparedStart(
+                            destination = destination.absolutePath,
+                            format = format,
+                            bitrateKbps = bitrateKbps,
+                            inputDeviceId = deviceId,
+                            tags = settings.dsp.toTags().map { it.token },
+                        )
+                    } else {
+                        null
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                // The stop arrived while the engine was opening; close it now.
+                withContext(NonCancellable) { NativeEngine.stopRecording() }
+                throw cancelled
             }
 
-            // The endpoint is applied before the stream opens, so capture starts
-            // on the selected device instead of being moved afterwards.
-            inputDeviceId = InputRouting.resolve(this@RecordingForegroundService, settings.input)
-            NativeEngine.setInputDeviceId(inputDeviceId)
-
-            val request = RecordingRequest(
-                path = destination.absolutePath,
-                format = format,
-                bitrateKbps = bitrateKbps,
-                voipOpus = settings.encoding.application == OpusApplication.Voip,
-                preset = preset,
-                monitor = false,
-            )
-
-            if (!NativeEngine.startRecording(request, settings.dsp)) {
+            if (prepared == null) {
                 controller.publish(RecordingState.Failed(getString(R.string.recording_error_start)))
                 stopForegroundCompat()
                 stopSelf()
@@ -168,7 +193,10 @@ class RecordingForegroundService : Service() {
                 return@launch
             }
 
-            filePath = destination.absolutePath
+            format = prepared.format
+            bitrateKbps = prepared.bitrateKbps
+            inputDeviceId = prepared.inputDeviceId
+            filePath = prepared.destination
             startedAtMillis = SystemClock.elapsedRealtime()
             pausedTotalMillis = 0L
             pausedAtMillis = 0L
@@ -178,13 +206,21 @@ class RecordingForegroundService : Service() {
             // Tags describe the graph the take was captured with. They are held
             // on the shared controller until the save, because the row only
             // exists once the container is finalised.
-            controller.setSessionTags(settings.dsp.toTags().map { it.token })
+            controller.setSessionTags(prepared.tags)
 
             acquireWakeLock()
             publishActive()
             startTicker()
         }
     }
+
+    private data class PreparedStart(
+        val destination: String,
+        val format: OutputFormat,
+        val bitrateKbps: Int,
+        val inputDeviceId: Int,
+        val tags: List<String>,
+    )
 
     /**
      * Drops a marker at the current position.
@@ -197,10 +233,11 @@ class RecordingForegroundService : Service() {
         val path = filePath ?: return
         val position = elapsedMillis()
         scope.launch {
-            container.recordingRepository.addBookmark(path, position)
-            bookmarkCount += 1
-            publishActive()
-            updateNotification()
+            if (container.recordingRepository.addBookmark(path, position)) {
+                bookmarkCount += 1
+                publishActive()
+                updateNotification()
+            }
         }
     }
 

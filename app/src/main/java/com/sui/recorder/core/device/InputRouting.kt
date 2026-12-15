@@ -42,7 +42,8 @@ object InputRouting {
         if (source == InputSource.SystemAudio) return false
         val inputs = inputs(context)
         return when (source) {
-            InputSource.MicBottom, InputSource.MicTop -> builtInMic(inputs, preferTop = false) != null
+            InputSource.MicBottom -> builtInMic(inputs, preferTop = false) != null
+            InputSource.MicTop -> builtInMic(inputs, preferTop = true) != null
             InputSource.Bluetooth -> bluetooth(inputs) != null
             InputSource.WiredHeadset -> wired(inputs) != null
             InputSource.SystemAudio -> false

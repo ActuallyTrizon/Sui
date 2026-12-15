@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** What the library screen renders. */
@@ -52,6 +54,8 @@ class RecordingRepository(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val reconciling = MutableStateFlow(true)
+    private val bookmarkMutex = Mutex()
+    private val refreshMutex = Mutex()
 
     val state: StateFlow<LibraryState> =
         combine(dao.observeRecordings(), reconciling) { rows, busy ->
@@ -60,14 +64,21 @@ class RecordingRepository(
 
     // --- reconciliation with the folder --------------------------------------
 
-    /** Re-reads the folder and imports the pre-Room notes once. */
+    /**
+     * Re-reads the folder and imports the pre-Room notes once.
+     *
+     * Serialized so two callers (ViewModel init and the Library screen
+     * entering composition) cannot import the same legacy notes twice.
+     */
     suspend fun refresh() = withContext(Dispatchers.IO) {
-        reconciling.value = true
-        try {
-            reconcile()
-            importLegacyNotes()
-        } finally {
-            reconciling.value = false
+        refreshMutex.withLock {
+            reconciling.value = true
+            try {
+                reconcile()
+                importLegacyNotes()
+            } finally {
+                reconciling.value = false
+            }
         }
     }
 
@@ -84,7 +95,8 @@ class RecordingRepository(
             // A new file, or one whose size changed under us (re-render, rename
             // by hand, MTP copy): probe it and take one envelope measurement.
             if (row == null || row.sizeBytes != file.length()) {
-                dao.upsert(snapshot(file, row?.tags.orEmpty(), row?.durationMs ?: 0L))
+                // Pass 0 so the freshly probed duration wins over any old row.
+                dao.upsert(snapshot(file, row?.tags.orEmpty(), 0L))
             }
         }
 
@@ -227,19 +239,29 @@ class RecordingRepository(
 
     fun bookmarks(path: String): Flow<List<Long>> = dao.observeBookmarks(path)
 
-    /** Drops a marker at [positionMs]; taps closer than 250 ms are one marker. */
-    suspend fun addBookmark(path: String, positionMs: Long) {
-        if (positionMs < 0) return
-        withContext(Dispatchers.IO) {
-            val existing = dao.bookmarks(path)
-            if (existing.none { kotlin.math.abs(it - positionMs) < BOOKMARK_MERGE_MS }) {
-                dao.insertBookmark(
-                    BookmarkEntity(
-                        recordingPath = path,
-                        positionMs = positionMs,
-                        createdAtMillis = System.currentTimeMillis(),
-                    ),
-                )
+    /**
+     * Drops a marker at [positionMs]; taps closer than 250 ms are one marker.
+     *
+     * @return true when a new marker was inserted, false when it merged into an
+     *         existing one, so callers can keep their counters truthful
+     */
+    suspend fun addBookmark(path: String, positionMs: Long): Boolean {
+        if (positionMs < 0) return false
+        return withContext(Dispatchers.IO) {
+            bookmarkMutex.withLock {
+                val existing = dao.bookmarks(path)
+                if (existing.any { kotlin.math.abs(it - positionMs) < BOOKMARK_MERGE_MS }) {
+                    false
+                } else {
+                    dao.insertBookmark(
+                        BookmarkEntity(
+                            recordingPath = path,
+                            positionMs = positionMs,
+                            createdAtMillis = System.currentTimeMillis(),
+                        ),
+                    )
+                    true
+                }
             }
         }
     }

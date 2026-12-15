@@ -55,8 +55,12 @@ bool PlaybackEngine::open(const std::string& path, std::string* error) {
     sonicSetSpeed(sonic_, 1.0f);
     sonicSetPitch(sonic_, 1.0f);
 
-    out_.reset();
-    outputFramesPlayed_.store(0);
+    {
+        std::lock_guard<std::mutex> lock(positionMutex_);
+        out_.reset();
+        seekBaseMs_.store(0);
+        outputFramesPlayed_.store(0);
+    }
 
     ended_.store(false);
     eof_.store(false);
@@ -136,7 +140,21 @@ bool PlaybackEngine::seekTo(std::int64_t ms) {
 
 float PlaybackEngine::setSpeed(float speed) {
     const float clamped = clampSpeed(speed);
-    speed_.store(clamped);
+    {
+        std::lock_guard<std::mutex> lock(positionMutex_);
+        const float old = speed_.load(std::memory_order_relaxed);
+        if (clamped != old) {
+            // Rebase the listener position at the old speed before switching, so
+            // changing speed never rescales the part already played.
+            const double played =
+                static_cast<double>(outputFramesPlayed_.load(std::memory_order_relaxed));
+            const double base = static_cast<double>(seekBaseMs_.load(std::memory_order_relaxed));
+            const double currentMs = base + played * old * 1000.0 / kSampleRate;
+            seekBaseMs_.store(static_cast<std::int64_t>(currentMs));
+            outputFramesPlayed_.store(0);
+            speed_.store(clamped);
+        }
+    }
     gate_.notify_all();
     return clamped;
 }
@@ -153,11 +171,18 @@ void PlaybackEngine::setLoop(std::int64_t startMs, std::int64_t endMs) {
 
 std::int64_t PlaybackEngine::positionMs() const noexcept {
     if (!source_.isOpen()) return 0;
-    const double played = static_cast<double>(outputFramesPlayed_.load(std::memory_order_relaxed));
-    const double base = static_cast<double>(seekBaseMs_.load(std::memory_order_relaxed));
+    double played = 0.0;
+    double base = 0.0;
+    double speed = 1.0;
+    {
+        std::lock_guard<std::mutex> lock(positionMutex_);
+        played = static_cast<double>(outputFramesPlayed_.load(std::memory_order_relaxed));
+        base = static_cast<double>(seekBaseMs_.load(std::memory_order_relaxed));
+        speed = static_cast<double>(speed_.load(std::memory_order_relaxed));
+    }
     // Output frames are slowed down or sped up by Sonic, so the source position
-    // advances by (played * speed).
-    const double sourceMs = base + played * static_cast<double>(speed_.load()) * 1000.0 / kSampleRate;
+    // advances by (played * speed) from the last seek or speed change.
+    const double sourceMs = base + played * speed * 1000.0 / kSampleRate;
     const double duration = static_cast<double>(source_.durationMs());
     return static_cast<std::int64_t>(std::min(sourceMs, duration));
 }
@@ -187,8 +212,11 @@ void PlaybackEngine::performSeek(std::int64_t ms) {
     }
     if (sonic_ != nullptr) sonicFlushStream(sonic_);
 
-    seekBaseMs_.store(std::max<std::int64_t>(0, ms));
-    outputFramesPlayed_.store(0);
+    {
+        std::lock_guard<std::mutex> lock(positionMutex_);
+        seekBaseMs_.store(std::max<std::int64_t>(0, ms));
+        outputFramesPlayed_.store(0);
+    }
     ended_.store(false);
     eof_.store(false);
 }

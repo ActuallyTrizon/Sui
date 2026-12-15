@@ -56,9 +56,10 @@ void DspChain::applyPendingTuning() noexcept {
     DspTuning next;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!tuningDirty_) return;
+        if (!tuningDirty_ && !resetRequested_) return;
         next = requested_;
         tuningDirty_ = false;
+        resetRequested_ = false;
     }
 
     // Rebuilding is the only way to change the echo canceller's tail length, and
@@ -127,6 +128,12 @@ void DspChain::releaseStages() noexcept {
         rnnoise_destroy(denoise_);
         denoise_ = nullptr;
     }
+}
+
+void DspChain::requestReset() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    resetRequested_ = true;
+    tuningDirty_ = true;
 }
 
 void DspChain::resetAdaptiveState() {

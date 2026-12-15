@@ -42,8 +42,16 @@ bool PlaybackSource::open(const std::string& path, std::string* error) {
     }
 
     // The extension picks the reader; a wrong guess still fails cleanly because
-    // both readers validate their magic bytes.
-    const bool wav = path.size() > 4 && path.compare(path.size() - 4, 4, ".wav") == 0;
+    // both readers validate their magic bytes. Match case-insensitively so a
+    // dropped-in `.WAV` still plays.
+    bool wav = false;
+    if (path.size() > 4) {
+        const std::string ext = path.substr(path.size() - 4);
+        wav = ext[0] == '.' &&
+              (ext[1] == 'w' || ext[1] == 'W') &&
+              (ext[2] == 'a' || ext[2] == 'A') &&
+              (ext[3] == 'v' || ext[3] == 'V');
+    }
     const bool ok = wav ? openWav(path, error) : openOpus(path, error);
     if (!ok) close();
     return ok;
@@ -137,7 +145,8 @@ bool PlaybackSource::openWav(const std::string& path, std::string* error) {
                 return false;
             }
             haveFormat = true;
-            std::fseek(file_, body + static_cast<long>(size), SEEK_SET);
+            // Chunks are word aligned: an odd size is followed by one pad byte.
+            std::fseek(file_, body + static_cast<long>(size + (size & 1)), SEEK_SET);
             continue;
         }
 

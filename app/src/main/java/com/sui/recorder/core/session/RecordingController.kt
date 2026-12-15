@@ -44,7 +44,12 @@ class RecordingController(context: Context) {
         }
     }
 
-    fun start() = dispatch(RecordingForegroundService.ACTION_START)
+    fun start() {
+        when (_state.value) {
+            is RecordingState.Active, is RecordingState.Starting, is RecordingState.Stopping -> return
+            else -> dispatch(RecordingForegroundService.ACTION_START)
+        }
+    }
 
     fun pause() {
         if (_state.value is RecordingState.Active) dispatch(RecordingForegroundService.ACTION_PAUSE)

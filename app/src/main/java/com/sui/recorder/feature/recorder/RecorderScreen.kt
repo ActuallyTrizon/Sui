@@ -3,6 +3,7 @@ package com.sui.recorder.feature.recorder
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -106,6 +107,8 @@ fun RecorderScreen(
     ) { grants ->
         if (grants[Manifest.permission.RECORD_AUDIO] == true) {
             viewModel.startRecording()
+        } else {
+            Toast.makeText(context, R.string.recording_error_permission, Toast.LENGTH_LONG).show()
         }
     }
 

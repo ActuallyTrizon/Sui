@@ -116,7 +116,8 @@ void RecordingPipeline::pause() { paused_.store(true); }
 void RecordingPipeline::resume() {
     if (paused_.exchange(false)) {
         // Adaptive filters ran on discarded audio while paused; start clean.
-        chain_.resetAdaptiveState();
+        // The reset is deferred to the DSP thread so it cannot race process().
+        chain_.requestReset();
     }
 }
 

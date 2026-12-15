@@ -190,7 +190,11 @@ int OboeAudioIO::toMonoStaging(oboe::AudioStream* stream, const void* audioData,
     if (stream->getFormat() == oboe::AudioFormat::Float) {
         const float* src = static_cast<const float*>(audioData);
         for (int i = 0; i < frames; ++i) {
-            staging_[i] = clampToInt16(src[static_cast<std::size_t>(i) * channels]);
+            float sum = 0.0f;
+            for (int c = 0; c < channels; ++c) {
+                sum += src[static_cast<std::size_t>(i) * channels + c];
+            }
+            staging_[i] = clampToInt16(sum / static_cast<float>(channels));
         }
         return frames;
     }
@@ -200,7 +204,11 @@ int OboeAudioIO::toMonoStaging(oboe::AudioStream* stream, const void* audioData,
         std::memcpy(staging_, src, sizeof(std::int16_t) * static_cast<std::size_t>(frames));
     } else {
         for (int i = 0; i < frames; ++i) {
-            staging_[i] = src[static_cast<std::size_t>(i) * channels];
+            int sum = 0;
+            for (int c = 0; c < channels; ++c) {
+                sum += src[static_cast<std::size_t>(i) * channels + c];
+            }
+            staging_[i] = static_cast<std::int16_t>(sum / channels);
         }
     }
     return frames;
