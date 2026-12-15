@@ -85,7 +85,7 @@ Living status file. Updated after every completed task.
 - [x] Version catalog: KSP 2.3.10 and Room 2.8.5; Room is wired to KSP in the app module
 - [x] Version bumped to 0.2.0 (versionCode 2)
 - [x] GitHub profile of the repository owner fetched and the avatar bundled at
-      `res/drawable-nodpi/dev_avatar_trizon.png` (no network permission, works offline)
+      `res/drawable-nodpi/dev_avatar_trizon.jpg` (no network permission, works offline)
 - [x] About-card strings added (the card itself is phase 4)
 
 ### Build fixes found by CI
@@ -247,7 +247,7 @@ Living status file. Updated after every completed task.
 
 ### About card
 
-- [x] Material 3 About card at the bottom of Settings: bundled avatar (`dev_avatar_trizon.png`),
+- [x] Material 3 About card at the bottom of Settings: bundled avatar (`dev_avatar_trizon.jpg`),
       display name, handle, bio, repository link (`ACTION_VIEW`), MIT license badge and version from
       the installed package.
 

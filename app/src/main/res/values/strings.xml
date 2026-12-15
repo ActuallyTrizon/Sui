@@ -177,7 +177,7 @@
     <string name="cd_accent_swatch">Select accent color</string>
     <string name="phase_note">0.2.0 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
 
-    <!-- About card. The avatar is bundled (drawable-nodpi/dev_avatar_trizon.png)
+    <!-- About card. The avatar is bundled (drawable-nodpi/dev_avatar_trizon.jpg)
          so the card works with no network permission and no cached copy. -->
     <string name="about_title">About</string>
     <string name="about_developer_name">Trizon</string>
