@@ -72,9 +72,10 @@ import java.time.format.FormatStyle
 /**
  * Library and player.
  *
- * The list is the recording folder itself (see `RecordingLibrary`), so there is
- * no separate "import" step: anything Sui or the user drops there shows up on
- * the next refresh, with its real container metadata and a waveform envelope.
+ * The list comes from the Room index (see `RecordingRepository`), which is kept
+ * in step with the recording folder, so there is no separate "import" step:
+ * anything Sui or the user drops there shows up on the next refresh, with its
+ * real container metadata and a waveform envelope.
  */
 @Composable
 fun LibraryScreen(

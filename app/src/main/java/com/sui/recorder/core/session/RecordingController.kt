@@ -3,6 +3,7 @@ package com.sui.recorder.core.session
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.sui.recorder.core.model.InputSource
 import com.sui.recorder.service.RecordingForegroundService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,25 @@ class RecordingController(context: Context) {
 
     private val _state = MutableStateFlow<RecordingState>(RecordingState.Idle)
     val state: StateFlow<RecordingState> = _state.asStateFlow()
+
+    // DSP tags of the running take, kept here because the UI toggles them and the
+    // service writes them with the finished recording. Same process, so a plain
+    // field is enough; it is cleared when a take is saved.
+    @Volatile
+    private var sessionTagList: List<String> = emptyList()
+
+    /**
+     * Moves a running take to [source] right away.
+     *
+     * The source travels with the intent because the settings write that goes
+     * with the tap may not have reached DataStore when the service reads it.
+     */
+    fun applyInputRouting(source: InputSource) {
+        if (_state.value !is RecordingState.Active) return
+        dispatch(RecordingForegroundService.ACTION_APPLY_INPUT) { intent ->
+            intent.putExtra(RecordingForegroundService.EXTRA_INPUT, source.name)
+        }
+    }
 
     fun start() = dispatch(RecordingForegroundService.ACTION_START)
 
@@ -56,8 +76,16 @@ class RecordingController(context: Context) {
 
     internal fun current(): RecordingState = _state.value
 
-    private fun dispatch(action: String) {
+    /** Updates the tag list the running take will be saved with. */
+    fun setSessionTags(tags: List<String>) {
+        sessionTagList = tags
+    }
+
+    internal fun sessionTags(): List<String> = sessionTagList
+
+    private fun dispatch(action: String, configure: (Intent) -> Unit = {}) {
         val intent = Intent(appContext, RecordingForegroundService::class.java).setAction(action)
+        configure(intent)
         try {
             // startForegroundService is required on O+: the service must post its
             // notification within a few seconds of being created.

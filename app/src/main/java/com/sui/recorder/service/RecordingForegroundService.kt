@@ -18,7 +18,9 @@ import androidx.core.app.ServiceCompat
 import com.sui.recorder.MainActivity
 import com.sui.recorder.R
 import com.sui.recorder.SuiApplication
+import com.sui.recorder.core.device.InputRouting
 import com.sui.recorder.core.library.toTags
+import com.sui.recorder.core.model.InputSource
 import com.sui.recorder.core.model.OpusApplication
 import com.sui.recorder.core.model.OutputFormat
 import com.sui.recorder.core.nativebridge.CapturePreset
@@ -69,6 +71,7 @@ class RecordingForegroundService : Service() {
     private var pausedTotalMillis: Long = 0L
     private var paused: Boolean = false
     private var bookmarkCount: Int = 0
+    private var inputDeviceId: Int = 0
 
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -85,6 +88,7 @@ class RecordingForegroundService : Service() {
             ACTION_PAUSE -> setPaused(true)
             ACTION_RESUME -> setPaused(false)
             ACTION_BOOKMARK -> addBookmark()
+            ACTION_APPLY_INPUT -> applyInputRouting(intent?.getStringExtra(EXTRA_INPUT))
             ACTION_STOP -> endSession()
             else -> if (filePath == null) stopSelf()
         }
@@ -128,14 +132,25 @@ class RecordingForegroundService : Service() {
             format = settings.encoding.format
             bitrateKbps = settings.encoding.bitrateKbps
 
+            // Elevated mode is the only way to ask for a truly unprocessed input
+            // path; Base Mode keeps the speech-recognition preset.
+            val preset = if (container.modeManager.state.value.isElevated) {
+                CapturePreset.Unprocessed
+            } else {
+                CapturePreset.VoiceRecognition
+            }
+
+            // The endpoint is applied before the stream opens, so capture starts
+            // on the selected device instead of being moved afterwards.
+            inputDeviceId = InputRouting.resolve(this@RecordingForegroundService, settings.input)
+            NativeEngine.setInputDeviceId(inputDeviceId)
+
             val request = RecordingRequest(
                 path = destination.absolutePath,
                 format = format,
                 bitrateKbps = bitrateKbps,
                 voipOpus = settings.encoding.application == OpusApplication.Voip,
-                // Routing (bottom/top/Bluetooth) is a Phase 3.5 concern; the preset
-                // asks the platform for an unprocessed-ish path without assuming it.
-                preset = CapturePreset.VoiceRecognition,
+                preset = preset,
                 monitor = false,
             )
 
@@ -160,12 +175,10 @@ class RecordingForegroundService : Service() {
             paused = false
 
             bookmarkCount = 0
-            // Tags describe the graph the take was captured with; the recorder
-            // screen keeps them current if a toggle changes mid-session.
-            container.recordingMetadataStore.saveTags(
-                destination.absolutePath,
-                settings.dsp.toTags().map { it.token },
-            )
+            // Tags describe the graph the take was captured with. They are held
+            // on the shared controller until the save, because the row only
+            // exists once the container is finalised.
+            controller.setSessionTags(settings.dsp.toTags().map { it.token })
 
             acquireWakeLock()
             publishActive()
@@ -184,9 +197,30 @@ class RecordingForegroundService : Service() {
         val path = filePath ?: return
         val position = elapsedMillis()
         scope.launch {
-            container.recordingMetadataStore.addBookmark(path, position)
+            container.recordingRepository.addBookmark(path, position)
             bookmarkCount += 1
             updateNotification()
+        }
+    }
+
+    /**
+     * Moves a running take to the endpoint the settings now name.
+     *
+     * The native side reopens the input stream; a failed reopen stops capture,
+     * so the take is finalised and reported rather than saved with silence.
+     */
+    private fun applyInputRouting(sourceName: String?) {
+        if (filePath == null) return
+        scope.launch {
+            val source = InputSource.entries.firstOrNull { it.name == sourceName }
+                ?: container.settingsRepository.settings.first().input
+            val resolved = InputRouting.resolve(this@RecordingForegroundService, source)
+            if (resolved == inputDeviceId) return@launch
+            inputDeviceId = resolved
+            if (!NativeEngine.setInputDeviceId(resolved)) {
+                endSession()
+                controller.publish(RecordingState.Failed(getString(R.string.recording_error_route)))
+            }
         }
     }
 
@@ -238,10 +272,18 @@ class RecordingForegroundService : Service() {
         val duration = elapsedMillis()
         NativeEngine.stopRecording()
 
+        // The envelope the DSP thread built is already complete and the file is
+        // closed, so the index entry, its peaks and its duration are written in
+        // one go here. Copy the array now: the next take would overwrite it.
+        val peaks = NativeEngine.recordingPeaks().toList()
+        container.recordingRepository.save(path, duration, controller.sessionTags(), peaks)
+        controller.setSessionTags(emptyList())
+
         filePath = null
         paused = false
         startedAtMillis = 0L
         pausedTotalMillis = 0L
+        inputDeviceId = 0
 
         controller.publish(RecordingState.Saved(path, duration, format))
         stopForegroundCompat()
@@ -419,6 +461,8 @@ class RecordingForegroundService : Service() {
         const val ACTION_PAUSE = "com.sui.recorder.action.PAUSE"
         const val ACTION_RESUME = "com.sui.recorder.action.RESUME"
         const val ACTION_BOOKMARK = "com.sui.recorder.action.BOOKMARK"
+        const val ACTION_APPLY_INPUT = "com.sui.recorder.action.APPLY_INPUT"
+        const val EXTRA_INPUT = "com.sui.recorder.extra.INPUT"
         const val ACTION_STOP = "com.sui.recorder.action.STOP"
 
         private const val CHANNEL_ID = "recording"

@@ -24,11 +24,16 @@ data class ShizukuStatus(
 /**
  * Observable mode state.
  *
+ * [preferred] is what the user asked for and [mode] is what Sui can actually
+ * run right now, so a switch left on while Shizuku is stopped shows the request
+ * without pretending to fulfil it.
+ *
  * [fallbackOccurred] is a one-shot flag rather than a message: it stays true
  * until the UI acknowledges it, which is what lets the recorder survive a
  * Shizuku death without dropping the session or losing the user's attention.
  */
 data class PrivilegeState(
+    val preferred: PrivilegeMode = PrivilegeMode.Shizuku,
     val mode: PrivilegeMode = PrivilegeMode.Base,
     val shizuku: ShizukuStatus = ShizukuStatus(),
     val fallbackOccurred: Boolean = false,
@@ -64,4 +69,11 @@ interface ModeManager {
 
     /** Acknowledges the fallback notice so it stops surfacing in the UI. */
     fun clearFallbackNotice()
+
+    /**
+     * Asks for [mode] from now on. Persisted, so the choice survives a restart.
+     * Choosing Shizuku while it is unavailable is allowed; [PrivilegeState.mode]
+     * then reports Base until the prerequisite appears.
+     */
+    fun setPreferredMode(mode: PrivilegeMode)
 }

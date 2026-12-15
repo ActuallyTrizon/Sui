@@ -13,7 +13,9 @@ import com.sui.recorder.core.model.OpusApplication
 import com.sui.recorder.core.model.OutputFormat
 import com.sui.recorder.core.model.VisualizerStyle
 import com.sui.recorder.core.mode.ModeManager
+import com.sui.recorder.core.mode.PrivilegeMode
 import com.sui.recorder.core.mode.PrivilegeState
+import com.sui.recorder.core.session.RecordingController
 import com.sui.recorder.di.AppContainer
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +25,7 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
     private val repository: SettingsRepository,
     private val modeManager: ModeManager,
+    private val recordingController: RecordingController,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
@@ -55,10 +58,20 @@ class SettingsViewModel(
     fun setOpusApplication(application: OpusApplication) =
         edit { copy(encoding = encoding.copy(application = application)) }
 
-    fun setInputSource(source: InputSource) = edit { copy(input = source) }
+    fun setInputSource(source: InputSource) {
+        edit { copy(input = source) }
+        // A running take moves to the new endpoint right away instead of only
+        // picking it up on the next recording.
+        recordingController.applyInputRouting(source)
+    }
 
     fun requestShizukuPermission() {
         modeManager.requestShizukuPermission()
+    }
+
+    /** Switches the running mode live, without an app restart. */
+    fun setPreferredMode(shizuku: Boolean) {
+        modeManager.setPreferredMode(if (shizuku) PrivilegeMode.Shizuku else PrivilegeMode.Base)
     }
 
     fun dismissFallbackNotice() = modeManager.clearFallbackNotice()
@@ -75,6 +88,7 @@ class SettingsViewModel(
                 SettingsViewModel(
                     repository = container.settingsRepository,
                     modeManager = container.modeManager,
+                    recordingController = container.recordingController,
                 )
             }
         }

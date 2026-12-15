@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sui.recorder.R
+import com.sui.recorder.core.device.InputRouting
 import com.sui.recorder.core.model.AccentPreset
 import com.sui.recorder.core.model.AppSettings
 import com.sui.recorder.core.model.DspSettings
@@ -55,6 +56,7 @@ import com.sui.recorder.core.util.openShizukuStore
 import com.sui.recorder.di.AppContainer
 import com.sui.recorder.ui.components.ChoiceChips
 import com.sui.recorder.ui.components.ModePill
+import com.sui.recorder.ui.components.PreferShizukuRow
 import com.sui.recorder.ui.components.PrivilegeStatusRows
 import com.sui.recorder.ui.components.SectionCard
 import com.sui.recorder.ui.components.SettingSlider
@@ -89,6 +91,7 @@ fun SettingsScreen(
             state = privilege,
             onGrant = viewModel::requestShizukuPermission,
             onGetShizuku = { openShizukuStore(context) },
+            onPreferShizuku = viewModel::setPreferredMode,
         )
         AppearanceSection(settings = settings, viewModel = viewModel)
         VisualizerSection(settings = settings, viewModel = viewModel)
@@ -115,6 +118,7 @@ private fun PrivilegeSection(
     state: PrivilegeState,
     onGrant: () -> Unit,
     onGetShizuku: () -> Unit,
+    onPreferShizuku: (Boolean) -> Unit,
 ) {
     SectionCard(title = stringResource(R.string.settings_section_mode)) {
         Row(
@@ -132,6 +136,7 @@ private fun PrivilegeSection(
             )
         }
         PrivilegeStatusRows(state = state)
+        PreferShizukuRow(state = state, onChange = onPreferShizuku)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!state.shizuku.permissionGranted) {
                 Button(onClick = onGrant, enabled = state.shizuku.binderAlive) {
@@ -355,6 +360,9 @@ private fun InputSection(
     viewModel: SettingsViewModel,
     elevated: Boolean,
 ) {
+    val context = LocalContext.current
+    // One AudioManager query per selected source, not one per recomposition.
+    val available = remember(settings.input) { InputRouting.isAvailable(context, settings.input) }
     SectionCard(title = stringResource(R.string.settings_section_input)) {
         val options = buildList {
             add(InputSource.MicBottom to stringResource(R.string.input_mic_bottom))
@@ -367,12 +375,27 @@ private fun InputSection(
         }
         ChoiceChips(
             options = options,
+            // The real endpoint is resolved from AudioManager when a stream opens,
+            // so a missing device falls back to the default instead of failing.
             selected = settings.input,
             onSelected = viewModel::setInputSource,
         )
         if (!elevated) {
             Text(
                 text = stringResource(R.string.input_system_audio_locked),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+        if (settings.input == InputSource.SystemAudio) {
+            Text(
+                text = stringResource(R.string.input_system_audio_unavailable),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        } else if (!available) {
+            Text(
+                text = stringResource(R.string.input_device_missing),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline,
             )

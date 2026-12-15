@@ -1,5 +1,7 @@
 package com.sui.recorder.core.model
 
+import com.sui.recorder.core.mode.PrivilegeMode
+
 /**
  * Real-time DSP configuration as exposed by the UI.
  *
@@ -70,6 +72,12 @@ data class AppSettings(
     val visualizer: VisualizerStyle = VisualizerStyle.Bars,
     val input: InputSource = InputSource.MicBottom,
     val namingTemplate: String = DEFAULT_NAMING_TEMPLATE,
+    /**
+     * Requested privilege level. Shizuku is the default so an existing grant is
+     * used without the user having to ask twice; the manager reports Base while
+     * any prerequisite is missing.
+     */
+    val mode: PrivilegeMode = PrivilegeMode.Shizuku,
 ) {
     companion object {
         const val DEFAULT_NAMING_TEMPLATE = "Sui_{YYYY-MM-DD}_{HH-mm-ss}"

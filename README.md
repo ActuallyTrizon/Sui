@@ -139,8 +139,9 @@ shows up on the next refresh. Share hands out a `FileProvider` URI; Export write
 the user points the Storage Access Framework. Sui never writes into the shared music collection
 without that explicit choice.
 
-Bookmarks and the DSP tags shown in the list live in DataStore, keyed by absolute path: they travel
-with the app rather than with the file.
+Bookmarks and the DSP tags shown in the list live in Room, keyed by absolute path: they travel with
+the app rather than with the file. The library list is a Room query, so a finished take appears
+without a refresh or a restart.
 
 ## Known limits
 
@@ -149,9 +150,12 @@ with the app rather than with the file.
 - Offline re-render accepts 48 kHz WAV input — what Sui itself records — and refuses anything else
   instead of resampling silently.
 - The A-B loop is enforced on a 100 ms tick, so the B point can overshoot by up to one tick.
-- Waveform peaks are recomputed each time the Library opens; there is no on-disk envelope cache yet.
-- Input routing (bottom/top mic, Bluetooth, wired) is exposed in settings but the service still asks
-  Oboe for `VoiceRecognition`.
+- Waveform peaks are measured once while recording and stored with the take; the Library never
+  decodes a file to draw a preview.
+- Input routing (bottom/top mic, Bluetooth, wired) selects a real `AudioDeviceInfo` endpoint. When
+  the chosen device is not connected, capture falls back to the default microphone.
+- System audio loopback is not implemented: it needs `MediaProjection` playback capture, which the
+  Oboe input path cannot open.
 
 ## Third-party licenses
 

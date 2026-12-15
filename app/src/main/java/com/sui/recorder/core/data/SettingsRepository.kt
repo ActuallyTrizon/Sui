@@ -70,6 +70,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             prefs[Keys.VISUALIZER] = updated.visualizer.name
             prefs[Keys.INPUT] = updated.input.name
             prefs[Keys.NAMING_TEMPLATE] = updated.namingTemplate
+            prefs[Keys.MODE] = updated.mode.name
         }
     }
 
@@ -99,6 +100,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             visualizer = prefs[Keys.VISUALIZER].toEnum(defaults.visualizer),
             input = prefs[Keys.INPUT].toEnum(defaults.input),
             namingTemplate = prefs[Keys.NAMING_TEMPLATE] ?: defaults.namingTemplate,
+            mode = prefs[Keys.MODE].toEnum(defaults.mode),
         )
     }
 
@@ -126,5 +128,6 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val VISUALIZER = stringPreferencesKey("ui_visualizer")
         val INPUT = stringPreferencesKey("input_source")
         val NAMING_TEMPLATE = stringPreferencesKey("ui_naming_template")
+        val MODE = stringPreferencesKey("privilege_mode")
     }
 }

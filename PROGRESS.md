@@ -159,6 +159,66 @@ Living status file. Updated after every completed task.
   Oboe/JNI shims: clean.
 - `./gradlew assembleDebug`: **not run here** (no JDK/SDK in this sandbox). CI is the gate.
 
+## 0.2.0 Phase 3 — reactive storage, live mode switching, device routing
+
+### Room storage
+
+- [x] `SuiDatabase` (version 1, `sui_library.db`) with two tables: `recordings` (path key,
+      name, codec, sample rate, channels, bitrate, duration, size, modification time, peaks,
+      DSP tags) and `bookmarks` (path, `positionMs`, label, creation time, indexed by path).
+      Lists have no Room column type, so `RecordingConverters` stores them as unit-separated text.
+- [x] `RecordingDao`: an observable `SELECT` for the library plus plain queries for the sync and
+      the bookmarks. The flow is the whole mechanism behind the "force-kill" fix: an insert is a
+      new emission, so a finished take reaches the list with no refresh and no restart.
+- [x] A bookmark has no foreign key to its recording on purpose. Markers can be dropped during a
+      take, before the recording row exists; a key would either block them or delete them.
+- [x] The old DataStore notes (`sui_recording_metadata`) are imported once into Room by
+      `LegacyMetadataStore`, which then removes the old keys and marks the store migrated.
+
+### Repository
+
+- [x] `RecordingRepository` replaces `RecordingLibrary`. It owns `StateFlow<LibraryState>` built
+      from the Room flow, so the screen never triggers a rescan to see a change.
+- [x] `save()` is called by the service the moment the container is finalised: it takes the
+      duration and the envelope the DSP thread built (`nativeGetRecordingPeaks`) and writes one
+      row. No file is decoded for a waveform the app already measured. The write runs in the
+      repository's own scope, because the service's scope dies with the service right after.
+- [x] `refresh()` reconciles the index with the folder: unknown files are probed (and measured
+      once), files whose size changed are re-probed, and rows whose file is gone are dropped with
+      their bookmarks. The folder stays authoritative, so a wiped database refills.
+- [x] Bookmarks moved from preferences to the `bookmarks` table. The 250 ms merge window and the
+      list-the-player-reads behaviour are unchanged, so the player UI did not need edits.
+
+### Mode switching and routing
+
+- [x] `AppSettings.mode` is persisted, and `PrivilegeState` now separates `preferred` (what the
+      user asked for) from `mode` (what is usable), so a switch left on with Shizuku stopped shows
+      the request without claiming to fulfil it.
+- [x] `ShizukuModeManager.setPreferredMode()` writes the preference; a collector on the settings
+      flow refreshes the state, so Base <-> Shizuku changes live from the pill dialog or Settings
+      with no restart. Binder received/dead and permission-result listeners are unchanged and
+      still drop the app to Base mid-session without touching the take.
+- [x] The capture preset follows the mode: `Unprocessed` when elevated, `VoiceRecognition`
+      otherwise. An elevated take asks the platform for the least-processed path it allows.
+- [x] `InputRouting` resolves bottom/top mic, Bluetooth (SCO and LE on API 31+), wired and USB
+      headsets through `AudioManager.getDevices(GET_DEVICES_INPUTS)`. The id is applied before
+      the stream opens, so capture starts on the chosen endpoint; a running take is moved with
+      `nativeSetInputDeviceId` when the setting changes, and a failed reopen finalises the take
+      instead of recording silence.
+- [x] Any source without a matching device falls back to the platform default (id 0). Settings
+      says so under the chips rather than pretending the device is there.
+- [x] Notification actions (Pause/Resume, Bookmark, Stop) already existed; bookmarks taken during
+      a take now go straight into the Room table `bookmarks`.
+
+### Verification
+
+- `python3 third_party_cache/check.py`: 53 source files, 159 strings, 43 Kotlin files — OK
+  (resource references, format arguments, package/path agreement, brace balance, import symbols).
+- `./gradlew assembleDebug`: **not run here** (no JDK/SDK in this sandbox). CI is the gate. The
+  Kotlin/Room layer is the first part of this project that compiles only in CI.
+- Untested on a device: Room schema creation (first run creates the database), the legacy import,
+  live mode switching and endpoint switching all need a real install.
+
 ## Architecture notes
 
 **Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.1,
@@ -281,29 +341,30 @@ raw WAV take", and every WAV Sui writes is already 48 kHz.
   (`Android/data/com.sui.recorder/files/Music/Sui`), not to the shared collection. The library
   indexes that folder, and export/share go through SAF and FileProvider; nothing is published into
   `MediaStore` unless the user exports it there.
-- Input routing in settings (bottom/top mic, Bluetooth, wired) is not wired to Oboe presets yet;
-  the service always asks for `VoiceRecognition`. Headphone monitoring exists in the engine but
-  the recorder UI keeps it off until there is a control for it.
+- Headphone monitoring exists in the engine but the recorder UI keeps it off until there is a
+  control for it.
+- The built-in mic split is a name guess: Android usually reports one `TYPE_BUILTIN_MIC`, and
+  phones that report two name them differently, so "bottom" and "top" can land on the same
+  endpoint on some hardware.
 - There is no crash recovery for an abandoned take: a process killed mid-recording leaves an Ogg
   stream without its EOS page. Scanning and repair belong to the library phase.
-- `SystemAudio` input is hidden unless Shizuku Mode is active and does not yet route anywhere.
+- `SystemAudio` never resolves to an endpoint. Loopback needs playback capture with a
+  `MediaProjection`, which the Oboe input path cannot open, so the setting reports that the build
+  does not support it and records from the default microphone instead.
 - No unit tests yet: the test dependency is wired, but tests cannot be executed in this
   environment, and unverified tests are worse than none. The native side is covered by the host
   harnesses instead.
-- Waveform peaks are recomputed on every library refresh, so a large library pays one decode per
-  file per visit. Persisting the envelope (or caching it next to the metadata) is the obvious next
-  step.
-- Bookmarks and DSP tags are keyed by absolute path: moving or renaming a recording outside Sui
-  detaches its notes. Moving the notes into the container (`OpusTags` for Opus) is the durable fix.
+- Waveform peaks are stored with the take, so the library never decodes for a preview. A file
+  whose size changed under the app is re-measured, which is one decode for that file.
+- Bookmarks and DSP tags are keyed by absolute path in Room: moving or renaming a recording
+  outside Sui detaches its notes. Moving the notes into the container (`OpusTags` for Opus) is the
+  durable fix.
 - The A-B loop is enforced on the 100 ms position tick, so the B point can overshoot by up to one
   tick. It also restarts from A rather than seeking sample-exactly.
 - Offline re-render accepts 48 kHz WAV only. Opus sources and other sample rates are refused with a
   message instead of being resampled on the fly.
-- Opus playback depends on a platform Opus decoder (present on API 29+ and on some older devices).
-  WAV always plays; routing playback through the native decoder would remove the dependency but
-  means a second playback implementation.
-- Recording-time input routing (bottom/top mic, Bluetooth, wired) is still not wired to Oboe
-  presets; the service always asks for `VoiceRecognition`.
+- Room has no migration path yet (schema version 1). A later schema change needs a `Migration`;
+  until then only the folder-refill path recovers a lost index.
 
 ## Verification log
 

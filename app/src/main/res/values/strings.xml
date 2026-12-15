@@ -36,6 +36,10 @@
     <string name="mode_close">Close</string>
     <string name="mode_fallback_notice">Shizuku stopped. Sui fell back to Base Mode without interrupting the session.</string>
     <string name="mode_dismiss">Dismiss</string>
+    <string name="mode_prefer">Use Shizuku Mode</string>
+    <string name="mode_prefer_desc">Shizuku is running and permitted, so Sui asks for an unprocessed input path and a higher process priority. Turn it off to record in Base Mode.</string>
+    <string name="mode_prefer_locked">Grant the Shizuku permission to switch this on.</string>
+    <string name="mode_prefer_unavailable">Shizuku is not running, so Sui records in Base Mode until it is.</string>
 
     <string name="library_empty_title">No recordings yet</string>
     <string name="library_empty_body">Captures you make with Sui show up here with their waveform, codec details and DSP tags.</string>
@@ -121,6 +125,8 @@
     <string name="input_wired">Wired headset</string>
     <string name="input_system_audio">System audio</string>
     <string name="input_system_audio_locked">Requires Shizuku Mode</string>
+    <string name="input_system_audio_unavailable">System audio loopback is not available in this build. Sui records from the default microphone.</string>
+    <string name="input_device_missing">No matching device is connected, so Sui records from the default microphone.</string>
 
     <string name="visualizer_bars">Bars</string>
     <string name="visualizer_line">Line</string>
@@ -151,6 +157,7 @@
     <string name="recording_bookmark">Bookmark</string>
     <string name="recording_state_with_bookmarks">%1$s · %2$d bookmark(s)</string>
     <string name="recording_error_start">Could not start the recorder. Check microphone access and try again.</string>
+    <string name="recording_error_route">Could not open the selected input. The take was saved.</string>
 
     <string name="cd_record">Start recording</string>
     <string name="cd_pause">Pause recording</string>

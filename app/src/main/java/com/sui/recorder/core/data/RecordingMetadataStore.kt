@@ -3,95 +3,88 @@ package com.sui.recorder.core.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 
 private const val STORE_NAME = "sui_recording_metadata"
 
-/** Single DataStore instance for per-recording notes. */
+/** Single DataStore instance for the pre-Room notes. */
 val Context.suiRecordingMetadataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
 
+/** Bookmarks and DSP tags read out of the old store, per recording path. */
+data class LegacyNotes(
+    val path: String,
+    val bookmarks: List<Long>,
+    val tags: List<String>,
+)
+
 /**
- * Bookmarks and DSP tags for a recording, keyed by absolute path.
+ * One-way import of the 0.2.0 development notes into Room.
  *
- * The container formats Sui writes have nowhere portable to put either: Ogg
- * `OpusTags` would carry them for Opus only, and WAV has no equivalent (a
- * `LIST` chunk would have to be patched into a file the writer is streaming).
- * Keeping them in preferences means a take's notes survive app restarts and
- * work for both formats; moving a file outside the library drops them, which is
- * the honest trade for 0.1.0 and is noted in PROGRESS.
+ * Before Phase 3, bookmarks and DSP tags lived in preferences, keyed by path.
+ * They now live in the `bookmarks` table and in `recordings.tags`, so this reads
+ * the old keys once, hands them to the repository and marks the store migrated.
+ * Nothing writes here anymore; the file is deleted in a later release once no
+ * device can still hold the old layout.
  */
-class RecordingMetadataStore(private val dataStore: DataStore<Preferences>) {
+class LegacyMetadataStore(private val dataStore: DataStore<Preferences>) {
 
-    fun bookmarks(path: String): Flow<List<Long>> = dataStore.data
-        .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
-        .map { preferences -> decodePositions(preferences[bookmarkKey(path)]) }
+    /**
+     * Reads and retires the old notes.
+     *
+     * @return the notes, or an empty list when the store was already migrated
+     */
+    suspend fun drain(): List<LegacyNotes> {
+        val snapshot = try {
+            dataStore.data.first()
+        } catch (_: IOException) {
+            return emptyList()
+        }
+        if (snapshot[MIGRATED] == true) return emptyList()
 
-    fun tags(path: String): Flow<List<String>> = dataStore.data
-        .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
-        .map { preferences -> decodeTags(preferences[tagKey(path)]) }
+        val bookmarks = mutableMapOf<String, MutableList<Long>>()
+        val tags = mutableMapOf<String, MutableList<String>>()
+        val stale = mutableListOf<String>()
 
-    suspend fun addBookmark(path: String, positionMs: Long) {
-        if (positionMs < 0) return
-        dataStore.edit { preferences ->
-            val current = decodePositions(preferences[bookmarkKey(path)])
-            // Two taps 200 ms apart are one bookmark intention, not two markers.
-            if (current.none { kotlin.math.abs(it - positionMs) < BOOKMARK_MERGE_MS }) {
-                preferences[bookmarkKey(path)] = encodePositions((current + positionMs).sorted())
+        snapshot.asMap().forEach { (key, value) ->
+            val name = key.name
+            val encoded = value as? String ?: return@forEach
+            when {
+                name.startsWith(BOOKMARK_PREFIX) -> {
+                    stale += name
+                    bookmarks.getOrPut(name.removePrefix(BOOKMARK_PREFIX)) { mutableListOf() }
+                        .addAll(encoded.split(SEPARATOR).mapNotNull { it.toLongOrNull() })
+                }
+                name.startsWith(TAG_PREFIX) -> {
+                    stale += name
+                    tags.getOrPut(name.removePrefix(TAG_PREFIX)) { mutableListOf() }
+                        .addAll(encoded.split(SEPARATOR).filter { it.isNotBlank() })
+                }
             }
         }
-    }
 
-    suspend fun removeBookmark(path: String, positionMs: Long) {
         dataStore.edit { preferences ->
-            val remaining = decodePositions(preferences[bookmarkKey(path)]).filterNot { it == positionMs }
-            if (remaining.isEmpty()) {
-                preferences.remove(bookmarkKey(path))
-            } else {
-                preferences[bookmarkKey(path)] = encodePositions(remaining)
-            }
+            stale.forEach { preferences.remove(stringPreferencesKey(it)) }
+            preferences[MIGRATED] = true
+        }
+
+        return (bookmarks.keys + tags.keys).map { path ->
+            LegacyNotes(
+                path = path,
+                bookmarks = bookmarks[path]?.sorted().orEmpty(),
+                tags = tags[path].orEmpty(),
+            )
         }
     }
-
-    suspend fun saveTags(path: String, tags: List<String>) {
-        dataStore.edit { preferences ->
-            if (tags.isEmpty()) {
-                preferences.remove(tagKey(path))
-            } else {
-                preferences[tagKey(path)] = tags.joinToString(SEPARATOR)
-            }
-        }
-    }
-
-    /** Drops everything stored for a path (used when a recording is deleted). */
-    suspend fun clear(path: String) {
-        dataStore.edit { preferences ->
-            preferences.remove(bookmarkKey(path))
-            preferences.remove(tagKey(path))
-        }
-    }
-
-    private fun bookmarkKey(path: String) = stringPreferencesKey("bookmarks:$path")
-
-    private fun tagKey(path: String) = stringPreferencesKey("tags:$path")
-
-    private fun decodePositions(encoded: String?): List<Long> =
-        encoded?.split(SEPARATOR)?.mapNotNull { it.toLongOrNull() } ?: emptyList()
-
-    private fun decodeTags(encoded: String?): List<String> =
-        encoded?.split(SEPARATOR)?.filter { it.isNotBlank() } ?: emptyList()
-
-    private fun encodePositions(positions: List<Long>): String =
-        positions.joinToString(SEPARATOR) { it.toString() }
 
     private companion object {
+        const val BOOKMARK_PREFIX = "bookmarks:"
+        const val TAG_PREFIX = "tags:"
         const val SEPARATOR = ","
-        const val BOOKMARK_MERGE_MS = 250L
+        val MIGRATED = booleanPreferencesKey("legacy_notes_migrated")
     }
 }

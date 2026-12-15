@@ -6,13 +6,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.sui.recorder.core.data.RecordingMetadataStore
 import com.sui.recorder.core.data.SettingsRepository
 import com.sui.recorder.core.library.LibrarySort
 import com.sui.recorder.core.library.LibraryState
 import com.sui.recorder.core.library.RecordingEntry
 import com.sui.recorder.core.library.RecordingExporter
-import com.sui.recorder.core.library.RecordingLibrary
+import com.sui.recorder.core.library.RecordingRepository
 import com.sui.recorder.core.library.sortedFor
 import com.sui.recorder.core.model.AppSettings
 import com.sui.recorder.core.playback.PlaybackController
@@ -44,15 +43,14 @@ sealed interface LibraryNotice {
 /**
  * Library + player state.
  *
- * The list itself lives in [RecordingLibrary] (which owns the index), playback
+ * The list itself lives in [RecordingRepository] (which owns the index), playback
  * in [PlaybackController]; this view model only adds the screen's query, sort
  * and the transient messages that neither of those should know about.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
-    private val library: RecordingLibrary,
+    private val library: RecordingRepository,
     private val playback: PlaybackController,
-    private val metadata: RecordingMetadataStore,
     private val exporter: RecordingExporter,
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
@@ -90,7 +88,7 @@ class LibraryViewModel(
         .map { it.entry?.path }
         .distinctUntilChanged()
         .flatMapLatest { path ->
-            if (path == null) flowOf(emptyList<Long>()) else metadata.bookmarks(path)
+            if (path == null) flowOf(emptyList<Long>()) else library.bookmarks(path)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
@@ -144,12 +142,12 @@ class LibraryViewModel(
     fun addBookmark() {
         val state = playback.state.value
         val entry = state.entry ?: return
-        viewModelScope.launch { metadata.addBookmark(entry.path, state.positionMs) }
+        viewModelScope.launch { library.addBookmark(entry.path, state.positionMs) }
     }
 
     fun removeBookmark(positionMs: Long) {
         val entry = playback.state.value.entry ?: return
-        viewModelScope.launch { metadata.removeBookmark(entry.path, positionMs) }
+        viewModelScope.launch { library.removeBookmark(entry.path, positionMs) }
     }
 
     // --- library actions ----------------------------------------------------
@@ -201,9 +199,8 @@ class LibraryViewModel(
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer<LibraryViewModel> {
                 LibraryViewModel(
-                    library = container.recordingLibrary,
+                    library = container.recordingRepository,
                     playback = container.playbackController,
-                    metadata = container.recordingMetadataStore,
                     exporter = container.recordingExporter,
                     settingsRepository = container.settingsRepository,
                 )

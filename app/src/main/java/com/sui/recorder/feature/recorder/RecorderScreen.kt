@@ -198,6 +198,7 @@ fun RecorderScreen(
             state = privilege,
             onRequestPermission = viewModel::requestShizukuPermission,
             onGetShizuku = { openShizukuStore(context) },
+            onPreferShizuku = viewModel::setPreferredMode,
             onDismiss = { showModeDialog = false },
         )
     }

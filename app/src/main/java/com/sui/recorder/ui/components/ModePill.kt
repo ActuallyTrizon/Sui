@@ -17,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -134,12 +135,13 @@ private fun StatusRow(ok: Boolean, text: String) {
     }
 }
 
-/** Explains Base vs Shizuku and drives the permission request. */
+/** Explains Base vs Shizuku, drives the permission request and the live switch. */
 @Composable
 fun PrivilegeModeDialog(
     state: PrivilegeState,
     onRequestPermission: () -> Unit,
     onGetShizuku: () -> Unit,
+    onPreferShizuku: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -157,6 +159,7 @@ fun PrivilegeModeDialog(
                 )
                 HorizontalDivider()
                 PrivilegeStatusRows(state = state)
+                PreferShizukuRow(state = state, onChange = onPreferShizuku)
             }
         },
         confirmButton = {
@@ -182,6 +185,56 @@ fun PrivilegeModeDialog(
             }
         },
     )
+}
+
+/**
+ * The live Base <-> Shizuku switch, shared by the dialog and Settings.
+ *
+ * It stays on when Shizuku is not usable: the request is remembered, and the
+ * caption says what Sui is doing meanwhile.
+ */
+@Composable
+fun PreferShizukuRow(
+    state: PrivilegeState,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.mode_prefer),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(
+                        when {
+                            state.preferred == PrivilegeMode.Base -> R.string.mode_prefer_desc
+                            state.mode == PrivilegeMode.Shizuku -> R.string.mode_dialog_shizuku_body
+                            else -> R.string.mode_prefer_unavailable
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = state.preferred == PrivilegeMode.Shizuku,
+                onCheckedChange = onChange,
+                enabled = state.shizuku.permissionGranted || state.preferred == PrivilegeMode.Shizuku,
+            )
+        }
+        if (!state.shizuku.permissionGranted) {
+            Text(
+                text = stringResource(R.string.mode_prefer_locked),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+    }
 }
 
 @Composable
