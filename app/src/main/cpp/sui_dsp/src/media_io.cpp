@@ -485,17 +485,20 @@ bool render(const std::string& input, const std::string& output, OutputFormat fo
 
     const MediaInfo meta = probeImpl(input);
     if (!meta.valid) return fail("not a WAV or Ogg/Opus file");
-    if (meta.format == OutputFormat::OggOpus) {
-        // Offline re-render starts from a WAV take. Decoding Opus would need the
-        // same graph, but the documented workflow is WAV in, compressed out.
-        return fail("offline re-render needs a WAV source");
-    }
     if (meta.sampleRate != kSampleRate) {
         return fail("offline re-render needs a 48 kHz source");
     }
 
-    WavSource source;
-    if (!source.open(input)) return fail("could not read the source WAV");
+    // Both of Sui's own containers can be a source: a WAV take or an Opus
+    // recording, decoded back to mono 48 kHz PCM before the enhancement graph.
+    const bool isWav = meta.format != OutputFormat::OggOpus;
+    WavSource wavSource;
+    OpusSource opusSource;
+    if (isWav) {
+        if (!wavSource.open(input)) return fail("could not read the source WAV");
+    } else {
+        if (!opusSource.open(input)) return fail("could not read the source Opus stream");
+    }
 
     DspChain chain;
     chain.setTuning(sanitize(tuning));
@@ -534,7 +537,8 @@ bool render(const std::string& input, const std::string& output, OutputFormat fo
     bool ok = true;
 
     for (;;) {
-        const std::size_t got = source.read(frame.data(), frame.size());
+        const std::size_t got = isWav ? wavSource.read(frame.data(), frame.size())
+                                      : opusSource.read(frame.data(), frame.size());
         if (got == 0) break;
         // The final partial frame is padded rather than dropped: an offline
         // render has no live clock to stay aligned with.

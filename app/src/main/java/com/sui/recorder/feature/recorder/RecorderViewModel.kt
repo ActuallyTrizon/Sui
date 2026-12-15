@@ -52,6 +52,8 @@ class RecorderViewModel(
 
     fun stopRecording() = recordingController.stop()
 
+    fun addBookmark() = recordingController.addBookmark()
+
     /** Dismisses a finished or failed take banner. */
     fun acknowledgeRecording() = recordingController.acknowledge()
 

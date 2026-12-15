@@ -26,6 +26,7 @@ sealed interface RecordingState {
         val startedAtMillis: Long,
         val elapsedMillis: Long,
         val paused: Boolean,
+        val bookmarks: Int = 0,
     ) : RecordingState
 
     /** The file is being finalised; the capture streams are already stopped. */

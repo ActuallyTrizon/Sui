@@ -219,6 +219,50 @@ Living status file. Updated after every completed task.
 - Untested on a device: Room schema creation (first run creates the database), the legacy import,
   live mode switching and endpoint switching all need a real install.
 
+## 0.2.0 Phase 4 — UI polish, full player, offline re-processing, About card
+
+### UI
+
+- [x] `ChoiceChips` uses `FlowRow`: DSP toggles, visualizer styles, encoding options, input routing
+      and library sort chips wrap instead of clipping. The recorder's DSP row and the accent swatch
+      row wrap the same way.
+- [x] Naming template field: live validation (`NamingTemplate.issue`: blank, illegal characters,
+      too long) shown as supporting text with an error colour; an invalid template is not saved
+      until it is fixed, and the field shows the expanded preview otherwise.
+- [x] Visualizer levels moved into a plain `FloatArray` with a revision counter read inside the
+      Canvas draw scope, so a new level redraws only the canvas and does not recompose the screen.
+- [x] Recorder active controls: pause/resume, stop and a bookmark button, with the bookmark count
+      shown under the timer; the service publishes the count in `RecordingState.Active`.
+
+### Player and library
+
+- [x] Player sheet actions: rename (validated dialog), share, delete with confirmation, and offline
+      re-render; the sheet scrolls and the speed / bookmark rows wrap.
+- [x] `RecordingRepository.rename()`: renames the file on disk, keeps the extension, refuses an
+      existing name, and updates the Room row and bookmark paths.
+- [x] Offline re-render now accepts Ogg/Opus as well as WAV input: `media_io::render` decodes an
+      Opus source through the existing `OpusSource` before the enhancement graph. `canReRender` is
+      true for any 48 kHz take.
+- [x] Library notices for rename (success and failure).
+
+### About card
+
+- [x] Material 3 About card at the bottom of Settings: bundled avatar (`dev_avatar_trizon.png`),
+      display name, handle, bio, repository link (`ACTION_VIEW`), MIT license badge and version from
+      the installed package.
+
+### Docs
+
+- [x] `README.md`: status, feature table, architecture diagram updated for the Room repository and
+      WAV/Opus re-render, known limits updated.
+
+### Verification
+
+- `c++ -std=c++17 -fsyntax-only` on `media_io.cpp` against the pinned Opus headers: clean.
+- `python3 third_party_cache/check.py`: 53 source files, 171 strings, 43 Kotlin files — OK.
+- `./gradlew assembleDebug`: **not run here** (no JDK/SDK in this sandbox). CI is the gate.
+- Untested on a device: FlowRow layouts, rename flow, Opus re-render output, About card image.
+
 ## Architecture notes
 
 **Toolchain.** Gradle 9.9.3 + AGP 9.5.3 + Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.1,

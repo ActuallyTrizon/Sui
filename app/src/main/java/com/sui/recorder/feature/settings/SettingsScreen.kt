@@ -3,9 +3,12 @@ package com.sui.recorder.feature.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +24,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,7 +39,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +57,9 @@ import com.sui.recorder.core.model.OpusApplication
 import com.sui.recorder.core.model.OutputFormat
 import com.sui.recorder.core.model.VisualizerStyle
 import com.sui.recorder.core.mode.PrivilegeState
+import com.sui.recorder.core.util.NamingIssue
 import com.sui.recorder.core.util.NamingTemplate
+import com.sui.recorder.core.util.openRepository
 import com.sui.recorder.core.util.openShizukuStore
 import com.sui.recorder.di.AppContainer
 import com.sui.recorder.ui.components.ChoiceChips
@@ -103,6 +111,7 @@ fun SettingsScreen(
             viewModel = viewModel,
             elevated = privilege.isElevated,
         )
+        AboutSection()
 
         Text(
             text = stringResource(R.string.phase_note),
@@ -152,6 +161,7 @@ private fun PrivilegeSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearanceSection(settings: AppSettings, viewModel: SettingsViewModel) {
     SectionCard(title = stringResource(R.string.settings_section_appearance)) {
@@ -171,8 +181,9 @@ private fun AppearanceSection(settings: AppSettings, viewModel: SettingsViewMode
             text = stringResource(R.string.settings_accent),
             style = MaterialTheme.typography.bodyLarge,
         )
-        Row(
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.alpha(if (settings.theme.dynamicColor) DISABLED_ALPHA else 1f),
         ) {
             AccentPreset.entries.forEach { preset ->
@@ -236,12 +247,15 @@ private fun VisualizerSection(settings: AppSettings, viewModel: SettingsViewMode
 @Composable
 private fun NamingSection(settings: AppSettings, viewModel: SettingsViewModel) {
     var template by remember(settings.namingTemplate) { mutableStateOf(settings.namingTemplate) }
+    val issue = NamingTemplate.issue(template)
 
     // Debounced write: the text field stays responsive without a DataStore
-    // transaction per keystroke.
+    // transaction per keystroke. An invalid template is kept local until fixed.
     LaunchedEffect(template) {
         delay(NAMING_DEBOUNCE_MS)
-        if (template != settings.namingTemplate) viewModel.setNamingTemplate(template)
+        if (issue == null && template != settings.namingTemplate) {
+            viewModel.setNamingTemplate(template)
+        }
     }
 
     SectionCard(title = stringResource(R.string.settings_section_naming)) {
@@ -255,13 +269,28 @@ private fun NamingSection(settings: AppSettings, viewModel: SettingsViewModel) {
             onValueChange = { template = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            isError = issue != null,
             label = { Text(stringResource(R.string.settings_naming_template)) },
+            supportingText = {
+                val message = when (issue) {
+                    NamingIssue.Blank -> stringResource(R.string.naming_error_blank)
+                    NamingIssue.IllegalCharacters -> stringResource(R.string.naming_error_illegal)
+                    NamingIssue.TooLong -> stringResource(R.string.naming_error_long)
+                    null -> stringResource(
+                        R.string.settings_naming_preview,
+                        NamingTemplate.format(template),
+                    )
+                }
+                Text(
+                    text = message,
+                    color = if (issue != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+            },
             shape = MaterialTheme.shapes.medium,
-        )
-        Text(
-            text = stringResource(R.string.settings_naming_preview, NamingTemplate.format(template)),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
@@ -400,6 +429,67 @@ private fun InputSection(
                 color = MaterialTheme.colorScheme.outline,
             )
         }
+    }
+}
+
+@Composable
+private fun AboutSection() {
+    val context = LocalContext.current
+    val versionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "0.2.0"
+    }
+    SectionCard(title = stringResource(R.string.about_title)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.dev_avatar_trizon),
+                contentDescription = stringResource(R.string.about_avatar),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape),
+            )
+            Column {
+                Text(
+                    text = stringResource(R.string.about_developer_name),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.about_developer_handle),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(R.string.about_developer_bio),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.about_repository),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { openRepository(context) },
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            Text(stringResource(R.string.about_open_repository))
+        }
+        Text(
+            text = stringResource(R.string.about_license),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Text(
+            text = stringResource(R.string.about_version, versionName),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

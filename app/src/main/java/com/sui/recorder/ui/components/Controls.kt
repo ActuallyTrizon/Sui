@@ -1,13 +1,13 @@
 package com.sui.recorder.ui.components
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -128,7 +128,13 @@ fun SettingSlider(
     }
 }
 
-/** Single-select chip row; the options arrive pre-resolved as label strings. */
+/**
+ * Single-select chip group; the options arrive pre-resolved as label strings.
+ *
+ * Wrapping layout instead of a scrolling row: every option stays on screen, so
+ * nothing is clipped off the edge on narrow phones or with large font scales.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> ChoiceChips(
     options: List<Pair<T, String>>,
@@ -136,11 +142,10 @@ fun <T> ChoiceChips(
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { (value, label) ->
             FilterChip(

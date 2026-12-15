@@ -24,8 +24,8 @@ data class RecordingEntry(
 
     val format: OutputFormat? get() = metadata?.format
 
-    /** Offline re-render starts from a WAV take; Opus is already encoded. */
-    val canReRender: Boolean get() = metadata?.format.let { it == OutputFormat.Wav16 || it == OutputFormat.Wav24 }
+    /** Offline re-render takes any 48 kHz take, WAV or Ogg/Opus. */
+    val canReRender: Boolean get() = metadata?.let { it.sampleRate == 48_000 } == true
 }
 
 /** DSP stages that were enabled when a take was captured. */

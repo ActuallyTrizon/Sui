@@ -9,21 +9,23 @@ the knobs that stock apps hide: AEC tail length, AGC target, VAD threshold, Opus
 application mode, input routing, and a choice between plain **Base Mode** and elevated
 **Shizuku Mode**.
 
-> **Status: 0.2.0 in progress (phase 1 of 4).** 0.1.0 shipped a working recorder, library and
-> player. 0.2.0 replaces SpeexDSP with WebRTC Audio Processing (HPF, AEC3, AGC2), moves playback to
-> a native Oboe + opusfile engine, and makes the library a reactive database. Phase 1 covers the
-> dependency migration and the audit behind the fixes; the DSP rewrite is phase 2. The DSP chain is
-> verified by a host harness; CI builds and uploads the debug APK. See [PROGRESS.md](PROGRESS.md).
+> **Status: 0.2.0.** 0.1.0 shipped a working recorder, library and player. 0.2.0 replaces
+> SpeexDSP with WebRTC Audio Processing (HPF, AEC3, AGC2), moves playback to a native Oboe +
+> opusfile engine, makes the library a reactive Room database, adds live Shizuku/Base switching,
+> hardware input routing, a full player sheet with offline re-processing of WAV and Opus takes, and
+> an About card. The native DSP and playback layers are verified by host harnesses; CI builds and
+> uploads the debug APK. See [PROGRESS.md](PROGRESS.md).
 
 ## Features
 
 | Area | What Sui does |
 | --- | --- |
-| Recorder | Live post-DSP visualizer, on-screen DSP toggles, pause/resume into one Opus stream, bookmark markers |
+| Recorder | Live post-DSP visualizer, on-screen DSP toggles, pause/resume/stop with a bookmark button, bookmark markers in the notification |
 | Library | Searchable, sortable recordings with duration, codec/bitrate, sample rate, DSP tags and waveform previews |
-| Player | Scrubbing, 0.5×–2.0× with pitch preservation, bookmark jumps, A-B loop |
-| Post-processing | Re-render an existing raw WAV offline through RNNoise/Opus |
+| Player | Scrubbable waveform, 0.5×–2.0× with pitch preservation, bookmark chips, A-B loop, rename / share / delete |
+| Post-processing | Re-render an existing WAV or Opus take offline through WebRTC APM + RNNoise into a cleaned copy |
 | Customization | Material You dynamic color, accent presets, AMOLED black, visualizer styles, file naming templates |
+| About | Developer profile, repository link, license and version in Settings; avatar is bundled |
 | Privacy | Everything is processed on-device and stored locally. No network permission is declared. |
 
 ## Base Mode vs Shizuku Mode
@@ -97,12 +99,12 @@ cmake --build build/host
 │        ▼                                                                    │
 │  WebRTC HPF+AEC3 ─▶ RNNoise ─▶ WebRTC AGC2 ─▶ libopus ─▶ writer ─▶ Ogg      │
 │                                                                             │
-│  media_io: probe ─▶ peak envelope ─▶ offline re-render (WAV ─▶ DSP ─▶ Opus) │
+│  media_io: probe ─▶ peak envelope ─▶ offline re-render (WAV/Opus ─▶ DSP ─▶ Opus/WAV) │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   ▲
 ┌─┴────────────────────── Kotlin media path ──────────────────────────────────┐
-│ RecordingLibrary    scan folder ─▶ native probe ─▶ native peak envelope     │
+│ RecordingRepository Room index ⇄ folder reconcile · peaks from the take   │
 │ PlaybackController  native Oboe + opusfile + Sonic: seek · speed · A-B loop │
 │ RecordingExporter   FileProvider share · SAF export                         │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -147,8 +149,8 @@ without a refresh or a restart.
 
 - Playback decodes `.opus` and 48 kHz WAV natively, so it no longer depends on the device's Opus
   decoder. Other WAV rates are refused rather than resampled.
-- Offline re-render accepts 48 kHz WAV input — what Sui itself records — and refuses anything else
-  instead of resampling silently.
+- Offline re-render accepts 48 kHz WAV or Ogg/Opus input — what Sui itself records — and refuses
+  anything else instead of resampling silently.
 - The A-B loop is enforced on a 100 ms tick, so the B point can overshoot by up to one tick.
 - Waveform peaks are measured once while recording and stored with the take; the Library never
   decodes a file to draw a preview.

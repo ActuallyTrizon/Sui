@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,10 +25,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -40,8 +41,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -180,6 +183,7 @@ fun RecorderScreen(
             onStart = onStart,
             onPause = viewModel::pauseRecording,
             onResume = viewModel::resumeRecording,
+            onBookmark = viewModel::addBookmark,
             onStop = viewModel::stopRecording,
         )
         Spacer(Modifier.height(12.dp))
@@ -209,6 +213,31 @@ fun RecorderScreen(
 // ---------------------------------------------------------------------------
 
 /**
+ * Rolling window of the native RMS meter, kept off the Compose snapshot list.
+ *
+ * The values live in a plain FloatArray and only [revision] is observable. The
+ * visualizer reads it inside its draw scope, so a new level redraws the Canvas
+ * without recomposing the screen around it.
+ */
+@Stable
+private class LevelHistory(val size: Int = 42) {
+    val values = FloatArray(size)
+    var revision by mutableIntStateOf(0)
+
+    /** Shifts left and appends [value]; allocation-free, 42 moves per poll. */
+    fun push(value: Float) {
+        for (index in 0 until size - 1) values[index] = values[index + 1]
+        values[size - 1] = value
+        revision += 1
+    }
+
+    fun clear() {
+        values.fill(0f)
+        revision += 1
+    }
+}
+
+/**
  * Keeps a short rolling history of the native RMS meter.
  *
  * The native side exposes the level as a lock-free atomic read, so polling it at
@@ -216,23 +245,22 @@ fun RecorderScreen(
  * gives the bars memory instead of twitching to a single sample.
  */
 @Composable
-private fun rememberLevelHistory(active: Boolean, size: Int = 42): List<Float> {
-    val levels = remember(size) { mutableStateListOf<Float>().apply { repeat(size) { add(0f) } } }
+private fun rememberLevelHistory(active: Boolean, size: Int = 42): LevelHistory {
+    val history = remember(size) { LevelHistory(size) }
 
-    LaunchedEffect(active) {
+    LaunchedEffect(active, history) {
         if (!active) {
-            for (index in levels.indices) levels[index] = 0f
+            history.clear()
             return@LaunchedEffect
         }
         while (isActive) {
             if (NativeEngine.isAvailable) {
-                levels.removeAt(0)
-                levels.add(NativeEngine.amplitude.coerceIn(0f, 1f))
+                history.push(NativeEngine.amplitude.coerceIn(0f, 1f))
             }
             delay(LEVEL_POLL_MS)
         }
     }
-    return levels
+    return history
 }
 
 // ---------------------------------------------------------------------------
@@ -243,7 +271,7 @@ private fun rememberLevelHistory(active: Boolean, size: Int = 42): List<Float> {
 private fun VisualizerCard(
     style: VisualizerStyle,
     state: RecordingState,
-    levels: List<Float>,
+    levels: LevelHistory,
     modifier: Modifier = Modifier,
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -288,11 +316,15 @@ private fun VisualizerCard(
                     .fillMaxWidth()
                     .height(96.dp),
             ) {
+                // Reading the revision here (draw scope, not composition) makes
+                // the level poll invalidate only this Canvas draw.
+                val revision = levels.revision
                 drawWave(
                     style = style,
-                    levels = levels,
+                    levels = levels.values,
                     active = active,
                     phase = pulse.value,
+                    revision = revision,
                     primary = primary,
                     accent = secondary,
                 )
@@ -337,12 +369,17 @@ private fun subtitleFor(state: RecordingState): String = when (state) {
  */
 private fun DrawScope.drawWave(
     style: VisualizerStyle,
-    levels: List<Float>,
+    levels: FloatArray,
     active: Boolean,
     phase: Float,
+    revision: Int,
     primary: Color,
     accent: Color,
 ) {
+    // `revision` is already read by the caller's draw block; referenced here so
+    // the parameter stays part of the draw contract without a warning-free hack.
+    @Suppress("UNUSED_VARIABLE")
+    val drawRevision = revision
     val midY = size.height / 2f
     when (style) {
         VisualizerStyle.Bars, VisualizerStyle.Mirror -> {
@@ -410,6 +447,7 @@ private class DspToggle(
     val onChange: (Boolean) -> Unit,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DspChipRow(dsp: DspSettings, viewModel: RecorderViewModel) {
     val toggles = listOf(
@@ -419,8 +457,12 @@ private fun DspChipRow(dsp: DspSettings, viewModel: RecorderViewModel) {
         DspToggle(R.string.dsp_raw_bypass, dsp.rawBypass, viewModel::setRawBypass),
     )
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(toggles) { toggle ->
+    // Wrapping row: all four toggles stay visible instead of clipping off-screen.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        toggles.forEach { toggle ->
             FilterChip(
                 selected = toggle.checked,
                 // Toggles stay live during a take: the native chain rebuilds at a
@@ -438,6 +480,7 @@ private fun RecordControl(
     onStart: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
+    onBookmark: () -> Unit,
     onStop: () -> Unit,
 ) {
     Column(
@@ -454,11 +497,18 @@ private fun RecordControl(
                     MaterialTheme.colorScheme.primary
                 },
             )
+            if (state.bookmarks > 0) {
+                Text(
+                    text = stringResource(R.string.recorder_bookmarks_count, state.bookmarks),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
             Spacer(Modifier.height(12.dp))
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (state) {
@@ -470,6 +520,8 @@ private fun RecordControl(
                         ),
                         container = MaterialTheme.colorScheme.secondaryContainer,
                         content = MaterialTheme.colorScheme.onSecondaryContainer,
+                        size = 68.dp,
+                        iconSize = 30.dp,
                         onClick = if (state.paused) onResume else onPause,
                     )
                     CircleButton(
@@ -478,6 +530,15 @@ private fun RecordControl(
                         container = MaterialTheme.colorScheme.errorContainer,
                         content = MaterialTheme.colorScheme.onErrorContainer,
                         onClick = onStop,
+                    )
+                    CircleButton(
+                        icon = Icons.Rounded.BookmarkAdd,
+                        contentDescription = stringResource(R.string.cd_bookmark),
+                        container = MaterialTheme.colorScheme.tertiaryContainer,
+                        content = MaterialTheme.colorScheme.onTertiaryContainer,
+                        size = 68.dp,
+                        iconSize = 30.dp,
+                        onClick = onBookmark,
                     )
                 }
                 else -> {
@@ -521,13 +582,15 @@ private fun CircleButton(
     content: Color,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    size: Dp = 104.dp,
+    iconSize: Dp = 44.dp,
 ) {
     Surface(
         shape = CircleShape,
         color = container,
         contentColor = content,
         modifier = Modifier
-            .size(104.dp)
+            .size(size)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -539,7 +602,7 @@ private fun CircleButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(iconSize),
             )
         }
     }

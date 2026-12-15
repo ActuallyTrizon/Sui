@@ -199,6 +199,7 @@ class RecordingForegroundService : Service() {
         scope.launch {
             container.recordingRepository.addBookmark(path, position)
             bookmarkCount += 1
+            publishActive()
             updateNotification()
         }
     }
@@ -247,6 +248,7 @@ class RecordingForegroundService : Service() {
                 startedAtMillis = startedAtMillis,
                 elapsedMillis = elapsedMillis(),
                 paused = paused,
+                bookmarks = bookmarkCount,
             ),
         )
         updateNotification()
@@ -312,6 +314,7 @@ class RecordingForegroundService : Service() {
                 startedAtMillis = startedAtMillis,
                 elapsedMillis = elapsedMillis(),
                 paused = paused,
+                bookmarks = bookmarkCount,
             ),
         )
     }

@@ -60,6 +60,11 @@ class RecordingController(context: Context) {
         }
     }
 
+    /** Drops a bookmark marker at the current position of a running take. */
+    fun addBookmark() {
+        if (_state.value is RecordingState.Active) dispatch(RecordingForegroundService.ACTION_BOOKMARK)
+    }
+
     /** Clears a finished or failed take once the UI has shown it. */
     fun acknowledge() {
         when (_state.value) {

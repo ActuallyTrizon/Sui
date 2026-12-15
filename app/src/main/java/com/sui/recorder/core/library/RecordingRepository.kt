@@ -11,6 +11,7 @@ import com.sui.recorder.core.model.OpusApplication
 import com.sui.recorder.core.model.OutputFormat
 import com.sui.recorder.core.nativebridge.NativeEngine
 import com.sui.recorder.core.session.RecordingStorage
+import com.sui.recorder.core.util.NamingTemplate
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,14 +162,39 @@ class RecordingRepository(
     }
 
     /**
-     * Applies the enhancement graph to an existing WAV take.
+     * Renames a take on disk and in the index, keeping its extension.
+     *
+     * The new base name is sanitised like a template result; a blank result or
+     * a name already taken in the folder is refused rather than overwriting.
+     */
+    suspend fun rename(entry: RecordingEntry, newBaseName: String): Result<RecordingEntry> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val source = File(entry.path)
+                require(source.isFile) { "The recording is gone." }
+                val base = NamingTemplate.sanitize(newBaseName)
+                val extension = source.extension
+                val target = File(source.parentFile, if (extension.isEmpty()) base else "$base.$extension")
+                if (target.absolutePath == source.absolutePath) return@runCatching entry
+                require(!target.exists()) { "A recording with that name already exists." }
+                if (!source.renameTo(target)) error("Could not rename the file.")
+                val oldPath = entry.path
+                val newPath = target.absolutePath
+                dao.rename(oldPath, newPath, target.nameWithoutExtension)
+                dao.renameBookmarks(oldPath, newPath)
+                entry.copy(path = newPath, name = target.nameWithoutExtension)
+            }
+        }
+
+    /**
+     * Applies the enhancement graph to an existing WAV or Opus take.
      *
      * The result is a sibling file with a `-clean` suffix in the format chosen
      * in settings, so the original take is never touched.
      */
     suspend fun reRender(entry: RecordingEntry, settings: AppSettings): Result<File> {
         if (!entry.canReRender) {
-            return Result.failure(IllegalStateException("Only 48 kHz WAV takes can be re-rendered offline."))
+            return Result.failure(IllegalStateException("Only 48 kHz recordings can be re-rendered offline."))
         }
 
         val target = withContext(Dispatchers.IO) { uniqueTarget(entry, settings.encoding.format) }

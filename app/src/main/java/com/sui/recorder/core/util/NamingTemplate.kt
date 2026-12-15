@@ -38,4 +38,24 @@ object NamingTemplate {
         val cleaned = ILLEGAL_CHARS.replace(name, "_").trim()
         return cleaned.ifBlank { "Sui_recording" }
     }
+
+    /**
+     * Checks a template as the user types it, so the settings field can show
+     * what is wrong before the value is saved. Null means valid.
+     */
+    fun issue(template: String): NamingIssue? = when {
+        template.isBlank() -> NamingIssue.Blank
+        ILLEGAL_CHARS.containsMatchIn(template) -> NamingIssue.IllegalCharacters
+        template.length > MAX_TEMPLATE_LENGTH -> NamingIssue.TooLong
+        else -> null
+    }
+
+    const val MAX_TEMPLATE_LENGTH = 64
+}
+
+/** Why a naming template is refused, mapped to a message in the UI. */
+enum class NamingIssue {
+    Blank,
+    IllegalCharacters,
+    TooLong,
 }

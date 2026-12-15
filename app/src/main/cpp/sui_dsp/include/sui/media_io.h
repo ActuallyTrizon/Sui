@@ -43,11 +43,11 @@ MediaInfo probe(const std::string& path);
 bool analyse(const std::string& path, int buckets, std::vector<float>& peaks, MediaInfo* info = nullptr);
 
 /**
- * Re-renders a WAV take through the enhancement graph and re-encodes it.
+ * Re-renders an existing take through the enhancement graph and re-encodes it.
  *
- * The input must be 48 kHz PCM WAV, 16 or 24 bit, mono or stereo (the four
- * combinations Sui itself writes). `format` selects the output container, so a
- * take can be cleaned up into Opus or rewritten as WAV.
+ * The input can be either container Sui writes: 48 kHz PCM WAV (16 or 24 bit,
+ * mono or stereo) or an Ogg/Opus recording. `format` selects the output
+ * container, so a take can be cleaned up into Opus or rewritten as WAV.
  *
  * @param error optional out-parameter describing the first failure
  */

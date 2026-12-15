@@ -63,6 +63,12 @@
     <string name="library_notice_rendered">Saved %1$s</string>
     <string name="library_notice_render_failed">Could not re-render: %1$s</string>
     <string name="library_notice_delete_failed">Could not delete the recording</string>
+    <string name="library_notice_renamed">Renamed to %1$s</string>
+    <string name="library_notice_rename_failed">Could not rename: %1$s</string>
+    <string name="library_rename">Rename</string>
+    <string name="library_rename_title">Rename recording</string>
+    <string name="library_rename_hint">File name</string>
+    <string name="library_rename_save">Save</string>
     <string name="library_notice_exported">Exported a copy</string>
     <string name="library_notice_export_failed">Could not export the recording</string>
 
@@ -76,6 +82,7 @@
     <string name="player_bookmarks">Bookmarks</string>
     <string name="player_bookmark_remove">Remove bookmark</string>
     <string name="player_close">Close player</string>
+    <string name="player_actions">Actions</string>
     <string name="player_skip_back">Back five seconds</string>
     <string name="player_skip_forward">Forward five seconds</string>
     <string name="player_error">Playback failed: %1$s</string>
@@ -90,6 +97,9 @@
     <string name="settings_section_encoding">Encoding</string>
     <string name="settings_section_input">Input routing</string>
     <string name="settings_section_mode">Privilege mode</string>
+    <string name="naming_error_blank">Enter a template, or leave the default.</string>
+    <string name="naming_error_illegal">These characters are not allowed: \ / : * ? " &lt; &gt; |</string>
+    <string name="naming_error_long">Keep the template under 65 characters.</string>
 
     <string name="settings_dynamic_color">Material You dynamic color</string>
     <string name="settings_dynamic_color_desc">Follow the system wallpaper palette (Android 12+)</string>
@@ -163,6 +173,8 @@
     <string name="cd_pause">Pause recording</string>
     <string name="cd_resume">Resume recording</string>
     <string name="cd_stop">Stop recording</string>
+    <string name="cd_bookmark">Add bookmark</string>
+    <string name="recorder_bookmarks_count">%1$d bookmark(s)</string>
     <string name="cd_accent_swatch">Select accent color</string>
     <string name="phase_note">0.2.0 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
 

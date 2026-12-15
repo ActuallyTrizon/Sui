@@ -31,6 +31,12 @@ interface RecordingDao {
     @Query("DELETE FROM recordings WHERE path = :path")
     suspend fun delete(path: String)
 
+    @Query("UPDATE recordings SET path = :newPath, name = :newName WHERE path = :oldPath")
+    suspend fun rename(oldPath: String, newPath: String, newName: String)
+
+    @Query("UPDATE bookmarks SET recordingPath = :newPath WHERE recordingPath = :oldPath")
+    suspend fun renameBookmarks(oldPath: String, newPath: String)
+
     @Query("SELECT positionMs FROM bookmarks WHERE recordingPath = :path ORDER BY positionMs")
     fun observeBookmarks(path: String): Flow<List<Long>>
 

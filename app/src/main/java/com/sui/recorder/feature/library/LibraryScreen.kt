@@ -204,6 +204,10 @@ fun LibraryScreen(
             onClearLoop = viewModel::clearLoop,
             onAddBookmark = viewModel::addBookmark,
             onRemoveBookmark = viewModel::removeBookmark,
+            onRename = viewModel::rename,
+            onDelete = viewModel::delete,
+            onShare = { entry -> context.startActivity(viewModel.shareIntent(entry)) },
+            onReRender = viewModel::reRender,
         )
     }
 }
@@ -425,6 +429,9 @@ private fun messageFor(notice: LibraryNotice): String = when (notice) {
     is LibraryNotice.RenderFailed ->
         stringResource(R.string.library_notice_render_failed, notice.reason.orEmpty())
     LibraryNotice.DeleteFailed -> stringResource(R.string.library_notice_delete_failed)
+    is LibraryNotice.Renamed -> stringResource(R.string.library_notice_renamed, notice.fileName)
+    is LibraryNotice.RenameFailed ->
+        stringResource(R.string.library_notice_rename_failed, notice.reason.orEmpty())
     LibraryNotice.Exported -> stringResource(R.string.library_notice_exported)
     LibraryNotice.ExportFailed -> stringResource(R.string.library_notice_export_failed)
 }

@@ -36,6 +36,8 @@ sealed interface LibraryNotice {
     data class Rendered(val fileName: String) : LibraryNotice
     data class RenderFailed(val reason: String?) : LibraryNotice
     data object DeleteFailed : LibraryNotice
+    data class Renamed(val fileName: String) : LibraryNotice
+    data class RenameFailed(val reason: String?) : LibraryNotice
     data object Exported : LibraryNotice
     data object ExportFailed : LibraryNotice
 }
@@ -159,7 +161,23 @@ class LibraryViewModel(
         }
     }
 
-    /** Offline re-render of a WAV take through the current DSP settings. */
+    /** Renames a take on disk and in the index; closes the player if it was open. */
+    fun rename(entry: RecordingEntry, newName: String) {
+        viewModelScope.launch {
+            val result = library.rename(entry, newName)
+            result.fold(
+                onSuccess = { renamed ->
+                    if (playback.state.value.entry?.path == entry.path) playback.release()
+                    _notice.value = LibraryNotice.Renamed(renamed.name)
+                },
+                onFailure = { error ->
+                    _notice.value = LibraryNotice.RenameFailed(error.message)
+                },
+            )
+        }
+    }
+
+    /** Offline re-render of a take through the current DSP settings. */
     fun reRender(entry: RecordingEntry) {
         if (_working.value) return
         viewModelScope.launch {
