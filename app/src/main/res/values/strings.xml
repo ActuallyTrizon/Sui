@@ -119,6 +119,7 @@
 
     <string name="settings_format">Format</string>
     <string name="settings_bitrate">Opus bitrate</string>
+    <string name="settings_bitrate_desc">Target bitrate for Opus encoding</string>
     <string name="settings_bitrate_value">%1$d kbps</string>
     <string name="settings_opus_application">Opus application</string>
     <string name="settings_application_voip">VOIP</string>
@@ -175,7 +176,7 @@
     <string name="cd_bookmark">Add bookmark</string>
     <string name="recorder_bookmarks_count">%1$d bookmark(s)</string>
     <string name="cd_accent_swatch">Select accent color</string>
-    <string name="phase_note">0.2.0 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
+    <string name="phase_note">0.2.1 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
 
     <!-- About card. The avatar is bundled (drawable-nodpi/dev_avatar_trizon.jpg)
          so the card works with no network permission and no cached copy. -->

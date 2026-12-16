@@ -98,3 +98,65 @@ UI feedback
 -----------
 [x] 16. Denied microphone permission gave no feedback.
         Fix: show a short toast when the permission request is denied.
+
+On-device review (installed 0.2.0 release APK, 2026-12-16)
+----------------------------------------------------------
+[x] 17. Opus bitrate slider description showed "Encoding" instead of a real hint.
+       Fix: added `settings_bitrate_desc` and used it for the bitrate slider.
+[x] 18. Player sheet bottom controls sat under the system navigation bar until scrolled.
+       Fix: added `navigationBarsPadding()` to the sheet column.
+[x] 19. Version still reported 0.2.0.
+       Fix: versionCode 3 / versionName 0.2.1, phase note and About fallback updated.
+[ ] 20. Naming field preview looked tight under the field (unconfirmed).
+       Not reproduced from source; the preview is a standard `supportingText`.
+       Left unchanged until it can be checked again on a device.
+[cleared] Double `-clean` file after first re-render was a second manual tap, not a bug.
+[cleared] Notification Stop not reacting was a test session that ended before observing it;
+          the user confirmed the notification action works.
+
+Source review candidates (0.2.1, not fixed yet)
+----------------------------------------------
+[ ] 21. Failed recording start leaves the destination file on disk.
+       `RecordingForegroundService.beginSession()` does not delete `destination` when
+       `NativeEngine.startRecording()` returns false. The next library refresh indexes
+       the empty/partial file as an unreadable take. Fix: delete the file on start failure
+       (and after a cancelled start that had created it).
+[ ] 22. 24-bit stereo WAV downmix is wrong in offline analysis/re-render.
+       `media_io.cpp` `WavSource::read()` does not sign-extend 24-bit samples before
+       averaging channels, so mixed-sign stereo frames can clip to full scale. Mono works
+       only because the final int16 cast truncates. Fix: sign-extend 24-bit to int32
+       before summing (like `playback_source.cpp` `from24`).
+[ ] 23. Tapping Play while a take is still opening races the native open.
+       The player sheet leaves Play enabled while `isBuffering`; `playbackSetPlaying`
+       can run on the main thread while `nativePlaybackOpen` holds only the open/close
+       control mutex on the playback thread. Fix: disable transport actions while
+       buffering (and/or serialize all native player calls).
+[ ] 24. Speed change during open is lost.
+       `PlaybackController.open()` captures the speed before opening and applies that
+       old value when open completes, overwriting a speed chosen while buffering.
+       Fix: apply `_state.value.speed` at completion.
+[ ] 25. Naming template edit is lost if Settings is left within the 350 ms debounce.
+       The debounced `LaunchedEffect` is cancelled on dispose before it writes.
+       Fix: flush a valid pending template when the field/screen leaves composition.
+[ ] 26. Shizuku store fallback can crash with no browser.
+       `openShizukuStore()` catches the market-scheme failure but not the web fallback
+       `startActivity`. Fix: wrap the fallback in try/catch.
+[ ] 27. Playback reports ended before buffered audio drains.
+       `PlaybackEngine::decoderLoop()` sets `playing=false` and `ended=true` at EOF while
+       the ring still holds audio; the UI ticker stops early and the playhead stops short
+       of the end. Fix: wait for the ring to drain (or report ended after the last frame
+       is consumed).
+[ ] 28. Playback output geometry mismatch can produce silence.
+       `OboePlaybackIO` accepts a non-48 kHz or non-mono stream at open and then outputs
+       silence in `onAudioReady`; it does not request sample-rate conversion or reject
+       the stream with an error. Fix: request SRC like capture does, or fail open with a
+       clear error.
+[ ] 29. Opus analysis/re-render includes pre-skip samples.
+       `media_io.cpp` `OpusSource` decodes from the first audio packet without dropping
+       `preSkip` or trimming to the final granule. Small timeline shift (~6.5 ms) in
+       offline peaks/re-render. Fix: skip `preSkip` frames and stop at total frames.
+[ ] 30. Dead code / minor cleanup.
+       `SettingsViewModel.setAecTailMs()` is unused since the slider was removed;
+       `PlaybackController.startTicker()` can leave `isPlaying=true` if the native state
+       snapshot disappears; `RecordingRepository.delete()` reports failure when the file
+       is already gone.

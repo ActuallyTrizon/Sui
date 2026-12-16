@@ -5,11 +5,11 @@ recorders with a studio-grade real-time voice pipeline.
 
 Sui captures through **Oboe**, cleans the signal in a native C++ graph
 (**WebRTC HPF + AEC3 → RNNoise → AGC2 → libopus**) at a fixed 48 kHz / 480-sample geometry, and gives you back
-the knobs that stock apps hide: AEC tail length, AGC target, VAD threshold, Opus bitrate and
+the knobs that stock apps hide: AGC target, VAD threshold, Opus bitrate and
 application mode, input routing, and a choice between plain **Base Mode** and elevated
 **Shizuku Mode**.
 
-> **Status: 0.2.0.** 0.1.0 shipped a working recorder, library and player. 0.2.0 replaces
+> **Status: 0.2.1.** 0.1.0 shipped a working recorder, library and player. 0.2.0 replaces
 > SpeexDSP with WebRTC Audio Processing (HPF, AEC3, AGC2), moves playback to a native Oboe +
 > opusfile engine, makes the library a reactive Room database, adds live Shizuku/Base switching,
 > hardware input routing, a full player sheet with offline re-processing of WAV and Opus takes, and

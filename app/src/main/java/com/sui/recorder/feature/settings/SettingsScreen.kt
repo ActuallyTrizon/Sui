@@ -348,7 +348,7 @@ private fun EncodingSection(settings: AppSettings, viewModel: SettingsViewModel)
         if (settings.encoding.format == OutputFormat.Opus) {
             SettingSlider(
                 title = stringResource(R.string.settings_bitrate),
-                description = stringResource(R.string.settings_section_encoding),
+                description = stringResource(R.string.settings_bitrate_desc),
                 value = settings.encoding.bitrateKbps.toFloat(),
                 valueRange = EncodingSettings.BITRATE_MIN.toFloat()..EncodingSettings.BITRATE_MAX.toFloat(),
                 formatValue = { value ->
@@ -428,7 +428,7 @@ private fun AboutSection() {
     val versionName = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.2.0"
+        }.getOrNull() ?: "0.2.1"
     }
     SectionCard(title = stringResource(R.string.about_title)) {
         Row(

@@ -284,10 +284,21 @@ Full list with rationale in `checklist.txt`.
 - [x] Case-insensitive `.wav` playback, odd `fmt ` chunk pad handling, and stereo capture
       downmix averages all channels.
 - [x] Toast when microphone permission is denied.
+- [x] On-device review fixes: real Opus bitrate description, player sheet bottom inset,
+      and version bump to 0.2.1 (versionCode 3).
+
+### On-device review (2026-12-16)
+
+Checked the signed 0.2.0 APK on a device: recorder permissions, record/pause/resume/stop,
+bookmark count, saved state, library search/sort/waveform, player seek/speed/loop/bookmark,
+rename validation, notification Pause/Bookmark/Stop actions, and Settings/About.
+Fixed in this pass: bitrate slider description, player sheet content under the system
+navigation bar, and version reporting. The double `-clean` file and notification Stop
+reports were test artifacts, not bugs; the naming preview spacing was not reproduced.
 
 ### Verification
 
-- `python3 third_party_cache/check.py`: 53 source files, 170 strings, 43 Kotlin files — OK.
+- `python3 third_party_cache/check.py`: 53 source files, 171 strings, 43 Kotlin files — OK.
 - `g++ -std=c++17 -fsyntax-only -Wall -Wextra -Wpedantic` clean on the changed native
   files using minimal header stubs for the missing opusfile/sonic/WebRTC headers (the
   stubs were not committed).
