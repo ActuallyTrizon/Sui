@@ -116,31 +116,41 @@ On-device review (installed 0.2.0 release APK, 2026-12-16)
 
 Source review candidates (0.2.1, not fixed yet)
 ----------------------------------------------
-[ ] 21. Failed recording start leaves the destination file on disk.
+[x] 21. Failed recording start leaves the destination file on disk.
        `RecordingForegroundService.beginSession()` does not delete `destination` when
        `NativeEngine.startRecording()` returns false. The next library refresh indexes
        the empty/partial file as an unreadable take. Fix: delete the file on start failure
        (and after a cancelled start that had created it).
-[ ] 22. 24-bit stereo WAV downmix is wrong in offline analysis/re-render.
+       Fixed: the destination is tracked and deleted on failure, cancellation and
+       stop-before-publish paths.
+[x] 22. 24-bit stereo WAV downmix is wrong in offline analysis/re-render.
        `media_io.cpp` `WavSource::read()` does not sign-extend 24-bit samples before
        averaging channels, so mixed-sign stereo frames can clip to full scale. Mono works
        only because the final int16 cast truncates. Fix: sign-extend 24-bit to int32
        before summing (like `playback_source.cpp` `from24`).
-[ ] 23. Tapping Play while a take is still opening races the native open.
+       Fixed: the raw 24-bit triple is shifted into the sign bit and back down by 16
+       before it is added to the channel sum.
+[x] 23. Tapping Play while a take is still opening races the native open.
        The player sheet leaves Play enabled while `isBuffering`; `playbackSetPlaying`
        can run on the main thread while `nativePlaybackOpen` holds only the open/close
        control mutex on the playback thread. Fix: disable transport actions while
        buffering (and/or serialize all native player calls).
-[ ] 24. Speed change during open is lost.
+       Fixed: play/pause/toggle/seek/loop are ignored while buffering, and the
+       player sheet disables the transport, waveform scrub and loop action.
+[x] 24. Speed change during open is lost.
        `PlaybackController.open()` captures the speed before opening and applies that
        old value when open completes, overwriting a speed chosen while buffering.
        Fix: apply `_state.value.speed` at completion.
-[ ] 25. Naming template edit is lost if Settings is left within the 350 ms debounce.
+       Fixed: speed picked while buffering is kept in state and applied when open
+       completes; no native speed call is made during open.
+[x] 25. Naming template edit is lost if Settings is left within the 350 ms debounce.
        The debounced `LaunchedEffect` is cancelled on dispose before it writes.
        Fix: flush a valid pending template when the field/screen leaves composition.
-[ ] 26. Shizuku store fallback can crash with no browser.
+       Fixed: a `DisposableEffect` writes the latest valid pending template on dispose.
+[x] 26. Shizuku store fallback can crash with no browser.
        `openShizukuStore()` catches the market-scheme failure but not the web fallback
        `startActivity`. Fix: wrap the fallback in try/catch.
+       Fixed: the web fallback catches `ActivityNotFoundException` too.
 [ ] 27. Playback reports ended before buffered audio drains.
        `PlaybackEngine::decoderLoop()` sets `playing=false` and `ended=true` at EOF while
        the ring still holds audio; the UI ticker stops early and the playhead stops short

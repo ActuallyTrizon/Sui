@@ -286,6 +286,11 @@ Full list with rationale in `checklist.txt`.
 - [x] Toast when microphone permission is denied.
 - [x] On-device review fixes: real Opus bitrate description, player sheet bottom inset,
       and version bump to 0.2.1 (versionCode 3).
+- [x] Source review fixes 21–26: delete the destination on a failed/cancelled start;
+      sign-extend 24-bit WAV samples before the stereo downmix; guard playback transport
+      while buffering and disable it in the sheet; keep the speed chosen during open;
+      flush a valid pending naming template on Settings dispose; guard the Shizuku web
+      store fallback.
 
 ### On-device review (2026-12-16)
 

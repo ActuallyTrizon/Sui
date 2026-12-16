@@ -86,28 +86,34 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
                 return@launch
             }
 
-            engine.playbackSetSpeed(speed)
-            _state.update { it.copy(isBuffering = false) }
+            // Apply the speed selected while the take was still opening, not
+            // the value captured before the open started.
+            val applied = engine.playbackSetSpeed(_state.value.speed)
+            _state.update { it.copy(isBuffering = false, speed = applied) }
         }
     }
 
     fun toggle() {
+        if (_state.value.isBuffering) return
         if (_state.value.isPlaying) pause() else play()
     }
 
     fun play() {
+        if (_state.value.isBuffering) return
         if (!engine.playbackSetPlaying(true)) return
         _state.update { it.copy(isPlaying = true, error = null) }
         startTicker()
     }
 
     fun pause() {
+        if (_state.value.isBuffering) return
         engine.playbackSetPlaying(false)
         _state.update { it.copy(isPlaying = false) }
         stopTicker()
     }
 
     fun seekTo(positionMs: Long) {
+        if (_state.value.isBuffering) return
         val duration = _state.value.durationMs
         val clamped = if (duration > 0L) {
             positionMs.coerceIn(0L, duration)
@@ -120,6 +126,12 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
 
     /** Returns the speed that was applied (the engine clamps to 0.5x - 2.0x). */
     fun setSpeed(speed: Float) {
+        if (_state.value.isBuffering) {
+            // The take is still opening; open() applies the current state speed
+            // once the engine is ready.
+            _state.update { it.copy(speed = speed.coerceIn(0.5f, 2.0f)) }
+            return
+        }
         val applied = engine.playbackSetSpeed(speed)
         _state.update { it.copy(speed = applied) }
     }
@@ -132,6 +144,7 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
      * after the start is dropped rather than creating a zero-length loop.
      */
     fun setLoop(startMs: Long?, endMs: Long?) {
+        if (_state.value.isBuffering) return
         val start = startMs?.coerceAtLeast(0L)
         val end = if (start == null || endMs == null || endMs <= start) null else endMs
         _state.update { it.copy(loopStartMs = start, loopEndMs = end) }

@@ -29,10 +29,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -254,6 +256,19 @@ private fun NamingSection(settings: AppSettings, viewModel: SettingsViewModel) {
         delay(NAMING_DEBOUNCE_MS)
         if (issue == null && template != settings.namingTemplate) {
             viewModel.setNamingTemplate(template)
+        }
+    }
+
+    // Leaving Settings inside the debounce window cancels the effect above, so
+    // flush a valid pending template when the section leaves composition.
+    val latestTemplate by rememberUpdatedState(template)
+    val latestSaved by rememberUpdatedState(settings.namingTemplate)
+    DisposableEffect(Unit) {
+        onDispose {
+            val pending = latestTemplate
+            if (NamingTemplate.issue(pending) == null && pending != latestSaved) {
+                viewModel.setNamingTemplate(pending)
+            }
         }
     }
 

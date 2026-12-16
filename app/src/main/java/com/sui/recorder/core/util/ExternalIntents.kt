@@ -26,6 +26,10 @@ fun openShizukuStore(context: Context) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$SHIZUKU_PACKAGE")))
     } catch (_: ActivityNotFoundException) {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SHIZUKU_WEB_URL)))
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SHIZUKU_WEB_URL)))
+        } catch (_: ActivityNotFoundException) {
+            // No market app and no browser installed: nothing else to open.
+        }
     }
 }

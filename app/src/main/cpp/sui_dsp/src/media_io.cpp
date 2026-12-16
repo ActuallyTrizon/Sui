@@ -173,9 +173,18 @@ public:
                 const std::uint8_t* sample =
                     buffer.data() + ((i * static_cast<std::size_t>(format_.channels)) +
                                      static_cast<std::size_t>(channel)) * perSample;
-                sum += format_.bits == 24
-                           ? static_cast<std::int32_t>(sample[0] | (sample[1] << 8) | (sample[2] << 16)) >> 8
-                           : static_cast<std::int16_t>(le16(sample));
+                if (format_.bits == 24) {
+                    // Sign-extend the 24-bit sample before scaling to 16-bit;
+                    // without this, a negative sample reads as a large positive
+                    // value and mixed-sign stereo sums clip.
+                    const std::uint32_t raw =
+                        static_cast<std::uint32_t>(sample[0]) |
+                        (static_cast<std::uint32_t>(sample[1]) << 8) |
+                        (static_cast<std::uint32_t>(sample[2]) << 16);
+                    sum += static_cast<std::int32_t>(raw << 8) >> 16;
+                } else {
+                    sum += static_cast<std::int16_t>(le16(sample));
+                }
             }
             dst[i] = static_cast<std::int16_t>(sum / format_.channels);
         }

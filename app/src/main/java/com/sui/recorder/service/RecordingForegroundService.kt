@@ -129,13 +129,17 @@ class RecordingForegroundService : Service() {
         controller.publish(RecordingState.Starting)
 
         startJob = scope.launch {
+            // Track the destination so a failed or cancelled start can remove
+            // the file that the native side may already have created.
+            var destination: java.io.File? = null
             // Opening the file and the Oboe streams blocks, so it must stay off
             // the main thread. If a stop cancels this coroutine while the engine
             // is opening, the engine still has to be closed.
             val prepared = try {
                 withContext(Dispatchers.IO) {
                     val settings = container.settingsRepository.settings.first()
-                    val destination = RecordingStorage.newRecording(this@RecordingForegroundService, settings)
+                    val file = RecordingStorage.newRecording(this@RecordingForegroundService, settings)
+                    destination = file
                     val format = settings.encoding.format
                     val bitrateKbps = settings.encoding.bitrateKbps
 
@@ -153,7 +157,7 @@ class RecordingForegroundService : Service() {
                     NativeEngine.setInputDeviceId(deviceId)
 
                     val request = RecordingRequest(
-                        path = destination.absolutePath,
+                        path = file.absolutePath,
                         format = format,
                         bitrateKbps = bitrateKbps,
                         voipOpus = settings.encoding.application == OpusApplication.Voip,
@@ -163,7 +167,7 @@ class RecordingForegroundService : Service() {
 
                     if (NativeEngine.startRecording(request, settings.dsp)) {
                         PreparedStart(
-                            destination = destination.absolutePath,
+                            destination = file.absolutePath,
                             format = format,
                             bitrateKbps = bitrateKbps,
                             inputDeviceId = deviceId,
@@ -174,12 +178,15 @@ class RecordingForegroundService : Service() {
                     }
                 }
             } catch (cancelled: CancellationException) {
-                // The stop arrived while the engine was opening; close it now.
+                // The stop arrived while the engine was opening; close it now
+                // and remove the file the native side may have created.
                 withContext(NonCancellable) { NativeEngine.stopRecording() }
+                destination?.delete()
                 throw cancelled
             }
 
             if (prepared == null) {
+                destination?.delete()
                 controller.publish(RecordingState.Failed(getString(R.string.recording_error_start)))
                 stopForegroundCompat()
                 stopSelf()
@@ -190,6 +197,7 @@ class RecordingForegroundService : Service() {
             // start call is blocking, so the answer only arrives here.
             if (!isActive) {
                 NativeEngine.stopRecording()
+                destination?.delete()
                 return@launch
             }
 

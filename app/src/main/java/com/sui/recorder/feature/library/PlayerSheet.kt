@@ -137,7 +137,11 @@ fun PlayerSheet(
                 bookmarks = markerFractions,
                 loopRange = loop,
                 height = 96.dp,
-                onSeekFraction = { fraction -> onSeek((duration * fraction).toLong()) },
+                onSeekFraction = if (state.isBuffering) {
+                    null
+                } else {
+                    { fraction -> onSeek((duration * fraction).toLong()) }
+                },
             )
 
             Row(
@@ -145,13 +149,16 @@ fun PlayerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                IconButton(onClick = { onSeek((state.positionMs - SKIP_MS).coerceAtLeast(0L)) }) {
+                IconButton(
+                    onClick = { onSeek((state.positionMs - SKIP_MS).coerceAtLeast(0L)) },
+                    enabled = !state.isBuffering,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Replay5,
                         contentDescription = stringResource(R.string.player_skip_back),
                     )
                 }
-                FilledIconButton(onClick = onToggle) {
+                FilledIconButton(onClick = onToggle, enabled = !state.isBuffering) {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(
@@ -159,7 +166,10 @@ fun PlayerSheet(
                         ),
                     )
                 }
-                IconButton(onClick = { onSeek((state.positionMs + SKIP_MS).coerceAtMost(duration)) }) {
+                IconButton(
+                    onClick = { onSeek((state.positionMs + SKIP_MS).coerceAtMost(duration)) },
+                    enabled = !state.isBuffering,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Forward5,
                         contentDescription = stringResource(R.string.player_skip_forward),
@@ -171,7 +181,10 @@ fun PlayerSheet(
                         contentDescription = stringResource(R.string.player_bookmark_add),
                     )
                 }
-                IconButton(onClick = { if (state.hasLoop) onClearLoop() else onMarkLoop() }) {
+                IconButton(
+                    onClick = { if (state.hasLoop) onClearLoop() else onMarkLoop() },
+                    enabled = !state.isBuffering,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Repeat,
                         contentDescription = stringResource(R.string.player_loop),
