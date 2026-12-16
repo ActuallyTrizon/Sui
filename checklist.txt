@@ -1,5 +1,5 @@
-Sui 0.2.1 bug and edge-case checklist
-=====================================
+Sui 0.2.1 bug and edge-case checklist (released 2026-12-16)
+===========================================================
 
 Found by reading the 0.2.0 codebase after the CI build went green.
 
@@ -178,3 +178,22 @@ Source review candidates (0.2.1, not fixed yet)
        is already gone.
        Fixed: removed `setAecTailMs`; the ticker clears `isPlaying` when the snapshot
        is null; delete treats an already-missing file as removed and clears its rows.
+
+Sui 0.2.2 checklist (open, not started)
+=======================================
+
+Carried over from 0.2.1
+-----------------------
+[ ] 1. Naming field preview spacing (0.2.1 item 20, unconfirmed on a device).
+       Check the layout of the preview text under the naming template field.
+[ ] 2. Verify the 0.2.1 fixes 21–30 on a device, especially playback drain at EOF
+       (27), Opus pre-skip trimming (29) and the 24-bit stereo downmix (22).
+
+Known limits to review
+----------------------
+[ ] 3. A-B loop precision: confirm whether the loop point overshoots by up to one
+       tick as README states, or whether decoder-thread looping now avoids it.
+[ ] 4. Non-48 kHz WAV input is refused in playback and offline render. Decide
+       whether to resample or keep the refusal and document it.
+[ ] 5. System audio loopback is not implemented. Review whether MediaProjection
+       capture is in scope for 0.2.2.

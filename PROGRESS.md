@@ -263,9 +263,10 @@ Living status file. Updated after every completed task.
 - `./gradlew assembleDebug`: **not run here** (no JDK/SDK in this sandbox). CI is the gate.
 - Untested on a device: FlowRow layouts, rename flow, Opus re-render output, About card image.
 
-## 0.2.1 — bug fixes and edge cases
+## 0.2.1 — bug fixes and edge cases (released 2026-12-16)
 
-Full list with rationale in `checklist.txt`.
+**Status: released.** Full list with rationale in `checklist.txt`. All review items
+21–30 are fixed; item 20 (naming preview spacing) is carried to 0.2.2.
 
 - [x] Service opens the session on `Dispatchers.IO`; a stop that cancels the start
       closes the engine instead of leaking a running session.
