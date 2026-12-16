@@ -172,7 +172,11 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
-                val snapshot = engine.playbackState() ?: break
+                val snapshot = engine.playbackState()
+                if (snapshot == null) {
+                    _state.update { it.copy(isPlaying = false) }
+                    break
+                }
                 val playing = snapshot[2] == 1L
                 val ended = snapshot[3] == 1L
                 _state.update { current ->

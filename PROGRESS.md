@@ -291,6 +291,11 @@ Full list with rationale in `checklist.txt`.
       while buffering and disable it in the sheet; keep the speed chosen during open;
       flush a valid pending naming template on Settings dispose; guard the Shizuku web
       store fallback.
+- [x] Source review fixes 27–30: drain Sonic and the playback ring before reporting
+      ended; request output sample-rate conversion and reject non-48 kHz/non-mono
+      streams; skip Opus pre-skip and trim at the final granule; remove unused
+      `setAecTailMs`, clear `isPlaying` on a missing native snapshot, and treat a
+      missing file as successfully deleted.
 
 ### On-device review (2026-12-16)
 

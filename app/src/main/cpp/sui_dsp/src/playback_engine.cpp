@@ -272,6 +272,21 @@ void PlaybackEngine::decoderLoop() {
             continue;
         }
 
+        // End of file: let Sonic's buffered tail and the ring finish draining
+        // before reporting ended, so the last frames are actually played.
+        if (eof_.load(std::memory_order_relaxed)) {
+            if (sonic_ != nullptr) drainSonic();
+            const bool sonicEmpty =
+                sonic_ == nullptr || sonicSamplesAvailable(sonic_) <= 0;
+            if (sonicEmpty && out_.availableRead() == 0) {
+                playing_.store(false);
+                ended_.store(true);
+            } else {
+                std::this_thread::sleep_for(2ms);
+            }
+            continue;
+        }
+
         // Keep the ring topped up without spinning.
         if (out_.availableWrite() < static_cast<std::size_t>(kChunk)) {
             std::this_thread::sleep_for(2ms);
@@ -286,10 +301,10 @@ void PlaybackEngine::decoderLoop() {
             continue;
         }
         if (read == 0) {
-            // End of file: let the buffered audio finish, then report it.
+            // Source exhausted: flush Sonic's buffered tail and let the loop
+            // above drain the ring before reporting ended.
             eof_.store(true);
-            playing_.store(false);
-            ended_.store(true);
+            if (sonic_ != nullptr) sonicFlushStream(sonic_);
             continue;
         }
 

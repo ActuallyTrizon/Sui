@@ -294,6 +294,8 @@ public:
         if (granule <= 0) return false;
         info_.totalFrames = std::max<std::int64_t>(0, granule - static_cast<std::int64_t>(info_.preSkip));
         totalFrames_ = info_.totalFrames;
+        remainingFrames_ = totalFrames_;
+        skipRemaining_ = static_cast<std::int64_t>(info_.preSkip);
 
         // The header packet was consumed while reading `OpusHead`; restart the
         // page walk from the beginning and skip header packets by name.
@@ -360,6 +362,7 @@ private:
     }
 
     bool decodeNextPacket() {
+        if (remainingFrames_ <= 0) return false;
         for (;;) {
             if (!nextPacket()) return false;
             // `OpusHead` and `OpusTags` are not audio.
@@ -374,16 +377,33 @@ private:
                                             pcm_.data(), kOpusMaxFrameSamples, 0);
             if (decoded <= 0) continue; // skip a corrupt packet instead of failing the take
 
-            if (info_.channels == 1) {
-                pendingCount_ = static_cast<std::size_t>(decoded);
-            } else {
+            if (info_.channels != 1) {
                 for (int i = 0; i < decoded; ++i) {
                     const int sum = static_cast<int>(pcm_[i * 2]) + static_cast<int>(pcm_[i * 2 + 1]);
                     pcm_[static_cast<std::size_t>(i)] = static_cast<std::int16_t>(sum / 2);
                 }
-                pendingCount_ = static_cast<std::size_t>(decoded);
             }
+
+            std::size_t frames = static_cast<std::size_t>(decoded);
+            // Drop the encoder lookahead (`preSkip`) so the decoded timeline
+            // matches the source.
+            if (skipRemaining_ > 0 && frames > 0) {
+                const std::size_t skip = std::min<std::size_t>(
+                    frames, static_cast<std::size_t>(skipRemaining_));
+                if (skip < frames) {
+                    std::memmove(pcm_.data(), pcm_.data() + skip,
+                                 (frames - skip) * sizeof(std::int16_t));
+                }
+                frames -= skip;
+                skipRemaining_ -= static_cast<std::int64_t>(skip);
+            }
+            // Stop at the final granule position rather than the last packet.
+            if (frames > static_cast<std::size_t>(remainingFrames_)) {
+                frames = static_cast<std::size_t>(remainingFrames_);
+            }
+            remainingFrames_ -= static_cast<std::int64_t>(frames);
             pendingIndex_ = 0;
+            pendingCount_ = frames;
             return true;
         }
     }
@@ -399,6 +419,8 @@ private:
     std::size_t pendingIndex_ = 0;
     std::size_t pendingCount_ = 0;
     std::int64_t totalFrames_ = 0;
+    std::int64_t remainingFrames_ = 0;
+    std::int64_t skipRemaining_ = 0;
 };
 
 /// Durations / rates without a decode. Used for both the early rejection path

@@ -31,6 +31,9 @@ bool OboePlaybackIO::openLocked() {
         ->setFormat(oboe::AudioFormat::I16)
         ->setChannelCount(oboe::ChannelCount::Mono)
         ->setSampleRate(kSampleRate)
+        // The engine is hard-wired to 48 kHz mono; let AAudio convert when the
+        // device runs at another rate instead of outputting silence.
+        ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
         ->setDataCallback(this)
         ->setErrorCallback(this);
 
@@ -52,6 +55,14 @@ bool OboePlaybackIO::openLocked() {
     deviceRate_ = stream_->getSampleRate();
     deviceChannels_ = std::max(1, stream_->getChannelCount());
     deviceFloat_ = stream_->getFormat() == oboe::AudioFormat::Float;
+    if (deviceRate_ != kSampleRate || deviceChannels_ != 1) {
+        // The engine cannot feed a different rate or channel layout; fail the
+        // open with a clear reason instead of playing silence.
+        lastError_ = "output stream opened at " + std::to_string(deviceRate_) + " Hz, " +
+                     std::to_string(deviceChannels_) + " channel(s)";
+        closeLocked();
+        return false;
+    }
     return true;
 }
 

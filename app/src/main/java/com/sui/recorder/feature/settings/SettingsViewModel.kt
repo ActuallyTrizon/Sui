@@ -48,8 +48,6 @@ class SettingsViewModel(
 
     fun setVadThreshold(value: Float) = edit { copy(dsp = dsp.copy(vadThreshold = value)) }
 
-    fun setAecTailMs(value: Int) = edit { copy(dsp = dsp.copy(aecTailMs = value)) }
-
     fun setAgcTargetDb(value: Float) = edit { copy(dsp = dsp.copy(agcTargetDb = value)) }
 
     fun setNoiseSuppression(value: Float) = edit { copy(dsp = dsp.copy(noiseSuppression = value)) }

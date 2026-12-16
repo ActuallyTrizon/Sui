@@ -166,11 +166,14 @@ class RecordingRepository(
     suspend fun delete(entry: RecordingEntry): Boolean = withContext(Dispatchers.IO) {
         val file = File(entry.path)
         val deleted = runCatching { file.delete() }.getOrDefault(false)
-        if (deleted) {
+        // A file that is already gone still counts as removed, so the index entry
+        // can be cleaned up instead of reporting a failure forever.
+        val removed = deleted || !file.exists()
+        if (removed) {
             dao.delete(entry.path)
             dao.deleteBookmarks(entry.path)
         }
-        deleted
+        removed
     }
 
     /**

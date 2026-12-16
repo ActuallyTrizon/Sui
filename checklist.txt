@@ -151,22 +151,30 @@ Source review candidates (0.2.1, not fixed yet)
        `openShizukuStore()` catches the market-scheme failure but not the web fallback
        `startActivity`. Fix: wrap the fallback in try/catch.
        Fixed: the web fallback catches `ActivityNotFoundException` too.
-[ ] 27. Playback reports ended before buffered audio drains.
+[x] 27. Playback reports ended before buffered audio drains.
        `PlaybackEngine::decoderLoop()` sets `playing=false` and `ended=true` at EOF while
        the ring still holds audio; the UI ticker stops early and the playhead stops short
        of the end. Fix: wait for the ring to drain (or report ended after the last frame
        is consumed).
-[ ] 28. Playback output geometry mismatch can produce silence.
+       Fixed: at EOF Sonic is flushed, then the decoder loop drains Sonic and
+       the ring to empty before setting playing=false and ended=true.
+[x] 28. Playback output geometry mismatch can produce silence.
        `OboePlaybackIO` accepts a non-48 kHz or non-mono stream at open and then outputs
        silence in `onAudioReady`; it does not request sample-rate conversion or reject
        the stream with an error. Fix: request SRC like capture does, or fail open with a
        clear error.
-[ ] 29. Opus analysis/re-render includes pre-skip samples.
+       Fixed: the output builder requests medium-quality sample-rate conversion,
+       and open fails with a clear error if the stream is still not 48 kHz mono.
+[x] 29. Opus analysis/re-render includes pre-skip samples.
        `media_io.cpp` `OpusSource` decodes from the first audio packet without dropping
        `preSkip` or trimming to the final granule. Small timeline shift (~6.5 ms) in
        offline peaks/re-render. Fix: skip `preSkip` frames and stop at total frames.
-[ ] 30. Dead code / minor cleanup.
+       Fixed: `OpusSource` discards `preSkip` frames from decoded packets and caps
+       output at the granule-derived frame count.
+[x] 30. Dead code / minor cleanup.
        `SettingsViewModel.setAecTailMs()` is unused since the slider was removed;
        `PlaybackController.startTicker()` can leave `isPlaying=true` if the native state
        snapshot disappears; `RecordingRepository.delete()` reports failure when the file
        is already gone.
+       Fixed: removed `setAecTailMs`; the ticker clears `isPlaying` when the snapshot
+       is null; delete treats an already-missing file as removed and clears its rows.
