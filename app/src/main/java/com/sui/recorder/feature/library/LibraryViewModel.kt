@@ -42,13 +42,7 @@ sealed interface LibraryNotice {
     data object ExportFailed : LibraryNotice
 }
 
-/**
- * Library + player state.
- *
- * The list itself lives in [RecordingRepository] (which owns the index), playback
- * in [PlaybackController]; this view model only adds the screen's query, sort
- * and the transient messages that neither of those should know about.
- */
+/** Screen state for the library and player. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
     private val library: RecordingRepository,
@@ -73,7 +67,6 @@ class LibraryViewModel(
     private val _working = MutableStateFlow(false)
     val working: StateFlow<Boolean> = _working.asStateFlow()
 
-    /** Filtered and ordered view of the index. */
     val entries: StateFlow<List<RecordingEntry>> =
         combine(library.state, _query, _sort) { state, query, sort ->
             val needle = query.trim().lowercase()
@@ -85,7 +78,6 @@ class LibraryViewModel(
             matches.sortedFor(sort)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
-    /** Bookmarks of whichever recording the player has open. */
     val bookmarks: StateFlow<List<Long>> = playback.state
         .map { it.entry?.path }
         .distinctUntilChanged()
@@ -113,8 +105,6 @@ class LibraryViewModel(
         _sort.value = value
     }
 
-    // --- playback -----------------------------------------------------------
-
     fun open(entry: RecordingEntry) = playback.open(entry)
 
     fun togglePlayback() = playback.toggle()
@@ -125,7 +115,6 @@ class LibraryViewModel(
 
     fun clearLoop() = playback.setLoop(null, null)
 
-    /** Sets A and B from the current position, or completes the region. */
     fun markLoopPoint() {
         val state = playback.state.value
         val position = state.positionMs
@@ -139,8 +128,6 @@ class LibraryViewModel(
 
     fun closePlayer() = playback.release()
 
-    // --- bookmarks ----------------------------------------------------------
-
     fun addBookmark() {
         val state = playback.state.value
         val entry = state.entry ?: return
@@ -152,8 +139,6 @@ class LibraryViewModel(
         viewModelScope.launch { library.removeBookmark(entry.path, positionMs) }
     }
 
-    // --- library actions ----------------------------------------------------
-
     fun delete(entry: RecordingEntry) {
         viewModelScope.launch {
             if (playback.state.value.entry?.path == entry.path) playback.release()
@@ -161,7 +146,6 @@ class LibraryViewModel(
         }
     }
 
-    /** Renames a take on disk and in the index; closes the player if it was open. */
     fun rename(entry: RecordingEntry, newName: String) {
         viewModelScope.launch {
             val result = library.rename(entry, newName)
@@ -177,7 +161,6 @@ class LibraryViewModel(
         }
     }
 
-    /** Offline re-render of a take through the current DSP settings. */
     fun reRender(entry: RecordingEntry) {
         if (_working.value) return
         viewModelScope.launch {
@@ -199,7 +182,6 @@ class LibraryViewModel(
 
     fun mimeType(entry: RecordingEntry): String = exporter.mimeType(entry)
 
-    /** Copies into the SAF document the user picked. */
     fun exportTo(entry: RecordingEntry, target: Uri) {
         viewModelScope.launch {
             val result = exporter.copyTo(entry, target)

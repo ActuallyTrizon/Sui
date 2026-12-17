@@ -13,15 +13,8 @@
 namespace sui {
 
 /**
- * Oboe output stream for the native playback engine.
- *
- * The callback does exactly one thing: copy up to one buffer of already
- * decoded audio out of the engine's ring, and fill any shortfall with silence.
- * Decoding, seeking and time stretching all happen on the engine's own thread.
- *
- * Low latency is requested first; a device that refuses it gets a power-saving
- * stream instead, because a player must not fail just because an exclusive
- * low-latency path is unavailable.
+ * Oboe output for the playback engine. The callback only copies decoded
+ * samples from the engine ring and fills underruns with silence.
  */
 class OboePlaybackIO : public oboe::AudioStreamDataCallback,
                        public oboe::AudioStreamErrorCallback {
@@ -32,7 +25,6 @@ public:
     OboePlaybackIO(const OboePlaybackIO&) = delete;
     OboePlaybackIO& operator=(const OboePlaybackIO&) = delete;
 
-    /// Opens and starts the output stream. Idempotent while running.
     bool start();
     void stop();
 
@@ -41,7 +33,6 @@ public:
     [[nodiscard]] int xrunCount() const;
     [[nodiscard]] std::string lastError() const;
 
-    // --- oboe callbacks ----------------------------------------------------
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream* stream, void* audioData,
                                           int32_t numFrames) override;
     void onErrorAfterClose(oboe::AudioStream* stream, oboe::Result error) override;
@@ -63,7 +54,6 @@ private:
     int deviceChannels_ = 1;
     bool deviceFloat_ = false;
 
-    // Preallocated scratch for the float-to-int16 conversion path.
     static constexpr int kMaxFrames = 4096;
     std::int16_t staging_[kMaxFrames]{};
 };

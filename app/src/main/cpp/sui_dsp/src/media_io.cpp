@@ -17,8 +17,7 @@ namespace sui {
 namespace {
 
 constexpr std::uint16_t kMaxOpusPacket = 1276;
-// Opus packets can carry up to 120 ms (5760 samples at 48 kHz); two channels
-// because the decoder always produces the channel count from `OpusHead`.
+// Max Opus packet is 120 ms; two channels for stereo files.
 constexpr int kOpusMaxFrameSamples = 5760;
 constexpr std::size_t kProbeTailBytes = 64 * 1024;
 
@@ -36,7 +35,6 @@ std::uint64_t le64(const std::uint8_t* p) {
            (static_cast<std::uint64_t>(le32(p + 4)) << 32);
 }
 
-/// Owns a `FILE*` so every early return closes it.
 class File {
 public:
     File() = default;
@@ -76,9 +74,6 @@ private:
     FILE* file_ = nullptr;
 };
 
-// ---------------------------------------------------------------------------
-// WAV
-// ---------------------------------------------------------------------------
 
 struct WavFormat {
     int sampleRate = 0;
@@ -115,8 +110,6 @@ bool readWavFormat(FILE* file, WavFormat* out) {
             const std::uint16_t channels = le16(fmt + 2);
             const std::uint32_t rate = le32(fmt + 4);
             const std::uint16_t bits = le16(fmt + 14);
-            // 1 = PCM, 0xFFFE = WAVE_FORMAT_EXTENSIBLE with a PCM sub-format;
-            // both are what recorders produce for 16/24-bit integer audio.
             if (audioFormat != 1 && audioFormat != 0xFFFE) return false;
             if (channels < 1 || channels > 2) return false;
             if (rate < 8000 || rate > 192000) return false;
@@ -132,13 +125,12 @@ bool readWavFormat(FILE* file, WavFormat* out) {
             return true;
         }
 
-        // Chunks are word aligned: an odd size is followed by one pad byte.
         const long next = body + static_cast<long>(size) + static_cast<long>(size & 1u);
         if (std::fseek(file, next, SEEK_SET) != 0) return false;
     }
 }
 
-/// Streams 16/24-bit PCM as mono 48 kHz int16. Stereo is downmixed.
+/// Reads 16/24-bit PCM as mono 48 kHz int16.
 class WavSource {
 public:
     bool open(const std::string& path) {
@@ -155,7 +147,6 @@ public:
     [[nodiscard]] std::int64_t totalFrames() const noexcept { return totalFrames_; }
     [[nodiscard]] const WavFormat& format() const noexcept { return format_; }
 
-    /// Reads up to `frames` mono samples; returns how many were produced.
     std::size_t read(std::int16_t* dst, std::size_t frames) {
         if (file_.get() == nullptr || remaining_ <= 0) return 0;
         const std::size_t want = static_cast<std::size_t>(
@@ -174,9 +165,6 @@ public:
                     buffer.data() + ((i * static_cast<std::size_t>(format_.channels)) +
                                      static_cast<std::size_t>(channel)) * perSample;
                 if (format_.bits == 24) {
-                    // Sign-extend the 24-bit sample before scaling to 16-bit;
-                    // without this, a negative sample reads as a large positive
-                    // value and mixed-sign stereo sums clip.
                     const std::uint32_t raw =
                         static_cast<std::uint32_t>(sample[0]) |
                         (static_cast<std::uint32_t>(sample[1]) << 8) |
@@ -200,9 +188,6 @@ private:
     std::int64_t remaining_ = 0;
 };
 
-// ---------------------------------------------------------------------------
-// Ogg / Opus
-// ---------------------------------------------------------------------------
 
 struct OpusStreamInfo {
     int channels = 0;
@@ -210,8 +195,7 @@ struct OpusStreamInfo {
     std::int64_t totalFrames = 0; // granule position minus pre-skip
 };
 
-/// Last granule position in the file, read from the tail rather than by
-/// walking every page.
+/// Last granule position, read from the tail.
 std::int64_t lastGranulePosition(FILE* file) {
     const std::int64_t size = [&] {
         const long here = std::ftell(file);
@@ -238,7 +222,6 @@ std::int64_t lastGranulePosition(FILE* file) {
     return -1;
 }
 
-/// Reads the first packet (`OpusHead`) of the stream.
 bool readOpusHead(FILE* file, OpusStreamInfo* out) {
     if (std::fseek(file, 0, SEEK_SET) != 0) return false;
 
@@ -279,7 +262,7 @@ bool readOpusInfo(const std::string& path, OpusStreamInfo* out) {
     return true;
 }
 
-/// Walks pages and hands out complete Opus packets, which are then decoded.
+/// Reads and decodes Opus packets.
 class OpusSource {
 public:
     bool open(const std::string& path) {
@@ -297,8 +280,7 @@ public:
         remainingFrames_ = totalFrames_;
         skipRemaining_ = static_cast<std::int64_t>(info_.preSkip);
 
-        // The header packet was consumed while reading `OpusHead`; restart the
-        // page walk from the beginning and skip header packets by name.
+        // Restart the page walk and skip the header packets.
         if (std::fseek(file_.get(), 0, SEEK_SET) != 0) return false;
         segmentIndex_ = 0;
         segmentCount_ = 0;
@@ -342,7 +324,6 @@ private:
         return true;
     }
 
-    /// Assembles the next packet payload. Returns false at end of stream.
     bool nextPacket() {
         packet_.clear();
         for (;;) {
@@ -357,7 +338,6 @@ private:
                 }
                 if (length < 255) return !packet_.empty();
             }
-            // Page ended mid-packet: continue on the next page.
         }
     }
 
@@ -365,7 +345,6 @@ private:
         if (remainingFrames_ <= 0) return false;
         for (;;) {
             if (!nextPacket()) return false;
-            // `OpusHead` and `OpusTags` are not audio.
             if (packet_.size() >= 8 &&
                 (std::memcmp(packet_.data(), "OpusHead", 8) == 0 ||
                  std::memcmp(packet_.data(), "OpusTags", 8) == 0)) {
@@ -385,8 +364,7 @@ private:
             }
 
             std::size_t frames = static_cast<std::size_t>(decoded);
-            // Drop the encoder lookahead (`preSkip`) so the decoded timeline
-            // matches the source.
+            // Drop encoder lookahead.
             if (skipRemaining_ > 0 && frames > 0) {
                 const std::size_t skip = std::min<std::size_t>(
                     frames, static_cast<std::size_t>(skipRemaining_));
@@ -397,7 +375,6 @@ private:
                 frames -= skip;
                 skipRemaining_ -= static_cast<std::int64_t>(skip);
             }
-            // Stop at the final granule position rather than the last packet.
             if (frames > static_cast<std::size_t>(remainingFrames_)) {
                 frames = static_cast<std::size_t>(remainingFrames_);
             }
@@ -423,8 +400,7 @@ private:
     std::int64_t skipRemaining_ = 0;
 };
 
-/// Durations / rates without a decode. Used for both the early rejection path
-/// and the library metadata.
+/// Durations and rates without a decode.
 MediaInfo probeImpl(const std::string& path) {
     MediaInfo info;
 
@@ -520,8 +496,6 @@ bool render(const std::string& input, const std::string& output, OutputFormat fo
         return fail("offline re-render needs a 48 kHz source");
     }
 
-    // Both of Sui's own containers can be a source: a WAV take or an Opus
-    // recording, decoded back to mono 48 kHz PCM before the enhancement graph.
     const bool isWav = meta.format != OutputFormat::OggOpus;
     WavSource wavSource;
     OpusSource opusSource;
@@ -571,8 +545,7 @@ bool render(const std::string& input, const std::string& output, OutputFormat fo
         const std::size_t got = isWav ? wavSource.read(frame.data(), frame.size())
                                       : opusSource.read(frame.data(), frame.size());
         if (got == 0) break;
-        // The final partial frame is padded rather than dropped: an offline
-        // render has no live clock to stay aligned with.
+        // Pad the final partial frame.
         if (got < frame.size()) {
             std::fill(frame.begin() + static_cast<std::ptrdiff_t>(got), frame.end(), 0);
         }

@@ -2,12 +2,7 @@ package com.sui.recorder.core.model
 
 import com.sui.recorder.core.mode.PrivilegeMode
 
-/**
- * Real-time DSP configuration as exposed by the UI.
- *
- * The native side clamps these again before they touch the audio thread, so a
- * corrupt preference file can never produce an invalid filter geometry.
- */
+/** DSP settings; the native side clamps them again before use. */
 data class DspSettings(
     val voiceIsolation: Boolean = true,
     val echoCancellation: Boolean = false,
@@ -26,20 +21,17 @@ data class DspSettings(
     }
 }
 
-/** Container format for a new recording. */
 enum class OutputFormat {
     Opus,
     Wav16,
     Wav24,
 }
 
-/** libopus application hint: VOIP tunes for speech, AUDIO for music content. */
 enum class OpusApplication {
     Voip,
     Audio,
 }
 
-/** Encoding preferences for Opus and WAV outputs. */
 data class EncodingSettings(
     val format: OutputFormat = OutputFormat.Opus,
     val bitrateKbps: Int = 32,
@@ -52,10 +44,7 @@ data class EncodingSettings(
     }
 }
 
-/**
- * Where captured audio comes from. [SystemAudio] is only reachable in Shizuku
- * Mode and only where the device's audio policy permits loopback.
- */
+/** Capture source. [SystemAudio] is not implemented yet. */
 enum class InputSource {
     MicBottom,
     MicTop,
@@ -72,11 +61,7 @@ data class AppSettings(
     val visualizer: VisualizerStyle = VisualizerStyle.Bars,
     val input: InputSource = InputSource.MicBottom,
     val namingTemplate: String = DEFAULT_NAMING_TEMPLATE,
-    /**
-     * Requested privilege level. Shizuku is the default so an existing grant is
-     * used without the user having to ask twice; the manager reports Base while
-     * any prerequisite is missing.
-     */
+    /// Requested privilege level; reports Base while Shizuku is unavailable.
     val mode: PrivilegeMode = PrivilegeMode.Shizuku,
 ) {
     companion object {

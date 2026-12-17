@@ -16,14 +16,10 @@ constexpr float kFloatToInt16 = 32768.0f;
 std::int16_t toInt16(float value) noexcept {
     if (value > 32767.0f) return 32767;
     if (value < -32768.0f) return -32768;
-    // RNNoise emits fractional samples; round instead of truncating toward zero
-    // so low level material does not pick up a DC-ish bias.
     return static_cast<std::int16_t>(std::lround(value));
 }
 
-/// Creates an AudioProcessing instance and applies `config` to it.
-/// Returns null when the module cannot start, which the caller treats as
-/// "this stage is off" rather than a fatal error.
+/// Returns null when a stage cannot start; the caller treats it as off.
 webrtc::AudioProcessing* makeApm(const webrtc::AudioProcessing::Config& config) noexcept {
     webrtc::AudioProcessing* apm = webrtc::AudioProcessingBuilder().Create();
     if (apm == nullptr) return nullptr;
@@ -62,9 +58,7 @@ void DspChain::applyPendingTuning() noexcept {
         resetRequested_ = false;
     }
 
-    // Rebuilding is the only way to change the echo canceller's tail length, and
-    // it also picks up stage toggles. It allocates, so it happens here on the
-    // worker thread between frames, never in Oboe's callback.
+    // Rebuild on the worker thread between frames.
     releaseStages();
     active_ = next;
     gateGain_ = 1.0f;
@@ -77,21 +71,15 @@ bool DspChain::buildStages(const DspTuning& tuning) noexcept {
         return true;
     }
 
-    // --- HPF + AEC3 -------------------------------------------------------
     {
         webrtc::AudioProcessing::Config config;
         config.pipeline.maximum_internal_processing_rate = kSampleRate;
-        // 80 Hz high pass: removes handling noise and wind rumble without
-        // touching the voice band.
         config.high_pass_filter.enabled = true;
         config.echo_canceller.enabled = tuning.echoCancellation;
-        // Full (AEC3) rather than mobile mode: the tail is short and the CPU
-        // budget of a recorder allows the better canceller.
         config.echo_canceller.mobile_mode = false;
         captureApm_ = makeApm(config);
     }
 
-    // --- AGC2 -------------------------------------------------------------
     if (tuning.autoGain) {
         webrtc::AudioProcessing::Config config;
         config.pipeline.maximum_internal_processing_rate = kSampleRate;
@@ -99,14 +87,11 @@ bool DspChain::buildStages(const DspTuning& tuning) noexcept {
         config.gain_controller2.adaptive_digital.enabled = true;
         config.gain_controller2.adaptive_digital.use_saturation_protector = true;
         config.gain_controller2.adaptive_digital.max_output_noise_level_dbfs = -50.0f;
-        // The UI speaks "target level in dBFS" (<= 0). AGC2 has no target level
-        // knob in this module; the makeup gain is what moves the signal towards
-        // that target.
+        // Use the UI target as makeup gain.
         config.gain_controller2.fixed_digital.gain_db = -tuning.agcTargetDb;
         gainApm_ = makeApm(config);
     }
 
-    // --- RNNoise ----------------------------------------------------------
     if (tuning.voiceIsolation) {
         denoise_ = rnnoise_create(nullptr);
         if (denoise_ == nullptr) return false;
@@ -137,7 +122,6 @@ void DspChain::requestReset() {
 }
 
 void DspChain::resetAdaptiveState() {
-    // Cheapest correct reset: rebuild from the active configuration.
     DspTuning current;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -162,7 +146,6 @@ float DspChain::process(std::int16_t* frame, const std::int16_t* farEnd) noexcep
         normalized_[i] = static_cast<float>(frame[i]) * kInt16ToFloat;
     }
 
-    // --- HPF + AEC3 -------------------------------------------------------
     if (captureApm_ != nullptr) {
         const webrtc::StreamConfig config(kSampleRate, 1);
         float* capture[1] = {normalized_};
@@ -182,7 +165,6 @@ float DspChain::process(std::int16_t* frame, const std::int16_t* farEnd) noexcep
         captureApm_->ProcessStream(capture, config, config, capture);
     }
 
-    // --- RNNoise + wet/dry blend -----------------------------------------
     float vad = 0.0f;
     if (denoise_ != nullptr) {
         for (int i = 0; i < kFrameSize; ++i) {
@@ -198,10 +180,7 @@ float DspChain::process(std::int16_t* frame, const std::int16_t* farEnd) noexcep
         }
     }
 
-    // --- VAD gate ---------------------------------------------------------
-    // A hard mute at the threshold clicks audibly, so the gate is smoothed: it
-    // opens quickly and closes slowly, which reads as silence without the
-    // pumping artefacts of a per-frame switch.
+    // Smooth gate: fast open, slow close, to avoid clicks.
     if (denoise_ != nullptr) {
         const float target = vad >= active_.vadThreshold ? 1.0f : 0.0f;
         const float coeff = target > gateGain_ ? 0.6f : 0.15f;
@@ -215,7 +194,6 @@ float DspChain::process(std::int16_t* frame, const std::int16_t* farEnd) noexcep
         gateGain_ = 1.0f;
     }
 
-    // --- AGC2 -------------------------------------------------------------
     if (gainApm_ != nullptr) {
         const webrtc::StreamConfig config(kSampleRate, 1);
         float* capture[1] = {normalized_};

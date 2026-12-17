@@ -19,10 +19,7 @@ std::uint32_t le32(const std::uint8_t* p) {
            (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
 }
 
-/// One mono 48 kHz sample from a 24-bit little endian triple.
 std::int16_t from24(const std::uint8_t* p) {
-    // Sign-extend from 24 to 32 bits, then keep the top 16 bits: a plain shift
-    // would round toward negative infinity and add a DC bias to quiet material.
     std::int32_t value = static_cast<std::int32_t>(static_cast<std::uint32_t>(p[0]) << 8 |
                                                    static_cast<std::uint32_t>(p[1]) << 16 |
                                                    static_cast<std::uint32_t>(p[2]) << 24);
@@ -41,9 +38,7 @@ bool PlaybackSource::open(const std::string& path, std::string* error) {
         return false;
     }
 
-    // The extension picks the reader; a wrong guess still fails cleanly because
-    // both readers validate their magic bytes. Match case-insensitively so a
-    // dropped-in `.WAV` still plays.
+    // Match the extension case-insensitively.
     bool wav = false;
     if (path.size() > 4) {
         const std::string ext = path.substr(path.size() - 4);
@@ -89,11 +84,8 @@ bool PlaybackSource::openOpus(const std::string& path, std::string* error) {
         return false;
     }
 
-    // Opus always decodes at 48 kHz; the header's input rate is informational.
     channels_ = std::max(1, op_channel_count(opus_, -1));
     if (channels_ > 2) {
-        // The downmix below is written for mono and stereo only, and Sui never
-        // writes more than two channels.
         if (error != nullptr) *error = "more than two channels";
         return false;
     }
@@ -145,7 +137,6 @@ bool PlaybackSource::openWav(const std::string& path, std::string* error) {
                 return false;
             }
             haveFormat = true;
-            // Chunks are word aligned: an odd size is followed by one pad byte.
             std::fseek(file_, body + static_cast<long>(size + (size & 1)), SEEK_SET);
             continue;
         }
@@ -165,7 +156,6 @@ bool PlaybackSource::openWav(const std::string& path, std::string* error) {
             return seekTo(0);
         }
 
-        // Unknown chunk (LIST, bext...): skip its body.
         std::fseek(file_, body + static_cast<long>(size + (size & 1)), SEEK_SET);
     }
 
@@ -183,7 +173,6 @@ bool PlaybackSource::seekTo(std::int64_t ms) {
 
     if (kind_ == Kind::Opus) {
         if (opus_ == nullptr) return false;
-        // op_pcm_seek is sample accurate and handles the pre-skip for us.
         if (op_pcm_seek(opus_, static_cast<ogg_int64_t>(frames)) != 0) return false;
         framesRead_ = frames;
         return true;
@@ -205,8 +194,6 @@ int PlaybackSource::read(std::int16_t* dst, int frames) {
 
     if (kind_ == Kind::Opus) {
         if (opus_ == nullptr) return -1;
-        // op_read wants a buffer that is a whole number of frames, and returns
-        // the count for all channels together.
         std::int16_t scratch[kFrameSize * 2];
         int produced = 0;
         while (produced < frames) {
@@ -220,8 +207,7 @@ int PlaybackSource::read(std::int16_t* dst, int frames) {
                 std::memcpy(dst + produced, scratch, sizeof(std::int16_t) * gotFrames);
             } else {
                 for (int i = 0; i < gotFrames; ++i) {
-                    // Downmix by averaging: Sui records mono, but a stereo file
-                    // dropped into the folder still has to play.
+                    // Average channels to mono.
                     const int left = scratch[2 * i];
                     const int right = scratch[2 * i + 1];
                     dst[produced + i] = static_cast<std::int16_t>((left + right) / 2);
@@ -239,8 +225,6 @@ int PlaybackSource::read(std::int16_t* dst, int frames) {
         const int bytesPerFrame = bytesPerSample * channels_;
         if (bytesPerFrame <= 0) return -1;
 
-        // Read in chunks so a request larger than the scratch buffer is still
-        // served in full; callers ask for whatever their buffer holds.
         std::uint8_t buffer[kFrameSize * 2 * 3];
         const int capacity = static_cast<int>(sizeof(buffer)) / bytesPerFrame;
         int produced = 0;

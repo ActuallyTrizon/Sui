@@ -13,21 +13,12 @@
 
 namespace {
 
-// ---------------------------------------------------------------------------
-// Process-wide engine.
-//
-// Methods are registered from JNI_OnLoad instead of relying on mangled names,
-// which keeps the Kotlin/C++ contract in one place and survives package
-// refactors. The engine itself is a function-local static: constructed on first
-// use, destroyed at unload, and never reached before `System.loadLibrary`.
-// ---------------------------------------------------------------------------
+// Methods are registered by name from JNI_OnLoad.
 struct Runtime {
     sui::RecordingPipeline pipeline;
     sui::OboeAudioIO io{pipeline};
     sui::RecordingConfig config;
 
-    // One player per process, like the recorder: opening another take re-points
-    // the engine instead of building a second Oboe stream.
     sui::PlaybackEngine player;
     sui::OboePlaybackIO playbackIo{player};
 };
@@ -82,11 +73,8 @@ jfloatArray tuningToJava(JNIEnv* env, const sui::DspTuning& clean) {
     return result;
 }
 
-/**
- * Maps the Kotlin `InputPreset` ordinal onto Oboe's values. The enum has gaps
- * (AAudio skips 2..4 and 8), so an ordinal cast would silently pick the wrong
- * source.
- */
+/// Maps the Kotlin InputPreset ordinal to Oboe values.
+
 oboe::InputPreset toOboePreset(jint ordinal) {
     switch (ordinal) {
         case 1: return oboe::InputPreset::VoiceCommunication;
@@ -99,10 +87,6 @@ oboe::InputPreset toOboePreset(jint ordinal) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Diagnostics / contract.
-// ---------------------------------------------------------------------------
-
 jstring nativeBuildInfo(JNIEnv* env, jclass /*clazz*/) {
     const std::string info =
         std::string("Sui DSP ") + (sui::linksThirdPartyDsp() ? "ready" : "unlinked") + " | " +
@@ -114,10 +98,7 @@ jint nativeSampleRate(JNIEnv* /*env*/, jclass /*clazz*/) { return sui::kSampleRa
 
 jint nativeFrameSize(JNIEnv* /*env*/, jclass /*clazz*/) { return sui::kFrameSize; }
 
-/**
- * Applies the UI tuning values and returns the sanitised result as
- * {vadThreshold, aecTailMs, agcTargetDb, noiseSuppression, aecFilterSamples}.
- */
+/// Returns {vadThreshold, aecTailMs, agcTargetDb, noiseSuppression, aecFilterSamples}.
 jfloatArray nativeSanitizeTuning(JNIEnv* env, jclass /*clazz*/, jfloat vad, jint tailMs,
                                  jfloat agcDb, jfloat ns) {
     const sui::DspTuning clean = sui::sanitize(tuningFromJava(
@@ -125,16 +106,9 @@ jfloatArray nativeSanitizeTuning(JNIEnv* env, jclass /*clazz*/, jfloat vad, jint
     return tuningToJava(env, clean);
 }
 
-// ---------------------------------------------------------------------------
-// Recording control.
-// ---------------------------------------------------------------------------
-
 /**
- * Signature is intentionally flat: everything arrives as primitives and nothing
- * has to be reflected across the boundary on the start path.
- *
  * @param format 0 = Ogg/Opus, 1 = WAV 16-bit, 2 = WAV 24-bit
- * @param preset 0..5, mirrors the Kotlin InputPreset enum
+ * @param preset mirrors the Kotlin CapturePreset enum
  */
 jboolean nativeStartRecording(JNIEnv* env, jclass /*clazz*/, jstring path, jint format,
                               jint bitrateKbps, jboolean voip, jint preset, jboolean monitor,
@@ -151,7 +125,6 @@ jboolean nativeStartRecording(JNIEnv* env, jclass /*clazz*/, jstring path, jint 
 
     Runtime& rt = runtime();
     if (rt.pipeline.isActive()) return JNI_FALSE;
-    // Only three container formats exist; anything else is a caller bug.
     if (format < 0 || format > 2) return JNI_FALSE;
 
     rt.config.format = static_cast<sui::OutputFormat>(format);
@@ -207,7 +180,6 @@ jboolean nativeSetMonitorEnabled(JNIEnv* /*env*/, jclass /*clazz*/, jboolean ena
     return JNI_TRUE;
 }
 
-/// Live tuning change; safe while recording.
 jfloatArray nativeSetDspConfig(JNIEnv* env, jclass /*clazz*/, jboolean voiceIsolation,
                                jboolean echoCancellation, jboolean autoGain,
                                jboolean rawBypass, jfloat vadThreshold, jint aecTailMs,
@@ -219,13 +191,11 @@ jfloatArray nativeSetDspConfig(JNIEnv* env, jclass /*clazz*/, jboolean voiceIsol
     return tuningToJava(env, tuning);
 }
 
-/// Selects the capture endpoint; 0 returns to the platform default.
 jboolean nativeSetInputDeviceId(JNIEnv* /*env*/, jclass /*clazz*/, jint deviceId) {
     std::lock_guard<std::mutex> lock(g_controlMutex);
     return runtime().io.setInputDeviceId(deviceId) ? JNI_TRUE : JNI_FALSE;
 }
 
-/// Waveform envelope of the take that just finished; empty while recording.
 jfloatArray nativeGetRecordingPeaks(JNIEnv* env, jclass /*clazz*/) {
     const std::vector<float> peaks = runtime().pipeline.peaks();
     const jint count = static_cast<jint>(peaks.size());
@@ -236,15 +206,7 @@ jfloatArray nativeGetRecordingPeaks(JNIEnv* env, jclass /*clazz*/) {
     return result;
 }
 
-// ---------------------------------------------------------------------------
-// Native playback.
-//
-// The engine owns the decoder thread and the ring; the Oboe output stream only
-// exists while a take is open. Opening a second take closes the first, so the
-// player never holds two file handles.
-// ---------------------------------------------------------------------------
-
-/// Returns an empty string on success, otherwise the reason it failed.
+/// Returns an empty string on success, otherwise the error text.
 jstring nativePlaybackOpen(JNIEnv* env, jclass /*clazz*/, jstring path) {
     std::lock_guard<std::mutex> lock(g_controlMutex);
     Runtime& rt = runtime();
@@ -291,7 +253,6 @@ jboolean nativePlaybackSeekTo(JNIEnv* /*env*/, jclass /*clazz*/, jlong positionM
     return runtime().player.seekTo(positionMs) ? JNI_TRUE : JNI_FALSE;
 }
 
-/// A-B region; pass -1 for both to clear it.
 void nativePlaybackSetLoop(JNIEnv* /*env*/, jclass /*clazz*/, jlong startMs, jlong endMs) {
     runtime().player.setLoop(startMs, endMs);
 }
@@ -300,12 +261,7 @@ jfloat nativePlaybackSetSpeed(JNIEnv* /*env*/, jclass /*clazz*/, jfloat speed) {
     return runtime().player.setSpeed(speed);
 }
 
-/**
- * {positionMs, durationMs, playing, ended, bufferedMs}
- *
- * Polled at ~10 Hz by the player's ticker, so it is a plain snapshot rather
- * than a callback-from-native registration.
- */
+/// {positionMs, durationMs, playing, ended, bufferedMs}
 jlongArray nativePlaybackState(JNIEnv* env, jclass /*clazz*/) {
     const sui::PlaybackEngine& player = runtime().player;
     const jlong values[5] = {
@@ -330,10 +286,6 @@ jstring nativePlaybackError(JNIEnv* env, jclass /*clazz*/) {
     return toJavaString(env, runtime().player.lastError());
 }
 
-// ---------------------------------------------------------------------------
-// Metering.
-// ---------------------------------------------------------------------------
-
 jfloat nativeGetAmplitude(JNIEnv* /*env*/, jclass /*clazz*/) {
     return runtime().pipeline.amplitude();
 }
@@ -344,10 +296,7 @@ jfloat nativeGetSpeechProbability(JNIEnv* /*env*/, jclass /*clazz*/) {
     return runtime().pipeline.speechProbability();
 }
 
-/**
- * {framesProcessed, packetsEncoded, bytesWritten, captureSamplesDropped,
- *  packetsDropped, framesWritten}
- */
+/// {framesProcessed, packetsEncoded, bytesWritten, captureSamplesDropped, packetsDropped, framesWritten}
 jlongArray nativeGetStats(JNIEnv* env, jclass /*clazz*/) {
     const sui::PipelineStats stats = runtime().pipeline.stats();
     const jlong values[6] = {
@@ -381,15 +330,8 @@ jstring nativeGetAudioDiagnostics(JNIEnv* env, jclass /*clazz*/) {
     return toJavaString(env, info);
 }
 
-// ---------------------------------------------------------------------------
 // Library: probe, waveform analysis and offline re-render.
-//
-// These run on a background thread from Kotlin and never touch the live
-// capture session, so they take the control mutex only where they open files
-// that a recording might also be writing (they do not: distinct paths).
-// ---------------------------------------------------------------------------
 
-/// {valid, durationMs, sampleRate, channels, bitrateKbps, formatOrdinal}
 jlongArray nativeProbeRecording(JNIEnv* env, jclass /*clazz*/, jstring path) {
     jlong values[6] = {0, 0, 0, 0, 0, 0};
     const std::string target = fromJavaString(env, path);
@@ -412,7 +354,6 @@ jlongArray nativeProbeRecording(JNIEnv* env, jclass /*clazz*/, jstring path) {
     return result;
 }
 
-/// Peak envelope in [0, 1]; empty when the file cannot be decoded.
 jfloatArray nativeAnalyseRecording(JNIEnv* env, jclass /*clazz*/, jstring path, jint buckets) {
     std::vector<float> peaks;
     const std::string target = fromJavaString(env, path);
@@ -420,8 +361,6 @@ jfloatArray nativeAnalyseRecording(JNIEnv* env, jclass /*clazz*/, jstring path, 
         sui::analyse(target, buckets, peaks, nullptr);
     }
 
-    // `jsize` is an alias of `jint`; spelling it as jint also compiles against
-    // the trimmed jni.h shim used for host-side syntax checks.
     const jint count = static_cast<jint>(peaks.size());
     jfloatArray result = env->NewFloatArray(count);
     if (result != nullptr && count > 0) {
@@ -430,7 +369,7 @@ jfloatArray nativeAnalyseRecording(JNIEnv* env, jclass /*clazz*/, jstring path, 
     return result;
 }
 
-/// Returns an empty string on success, otherwise the reason it failed.
+/// Returns an empty string on success, otherwise the error text.
 jstring nativeRenderRecording(JNIEnv* env, jclass /*clazz*/, jstring input, jstring output,
                               jint format, jint bitrateKbps, jboolean voip,
                               jboolean voiceIsolation, jboolean echoCancellation,

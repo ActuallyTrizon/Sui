@@ -99,9 +99,6 @@ fun RecorderScreen(
     var showModeDialog by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
-    // Capture needs the microphone permission, and on Android 13+ the recording
-    // notification is invisible without POST_NOTIFICATIONS. Both are requested
-    // together, but only the microphone grant gates starting the session.
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
@@ -130,8 +127,6 @@ fun RecorderScreen(
         }
     }
 
-    // A finished or failed take is acknowledged automatically so the control
-    // returns to Ready without the user having to dismiss a toast.
     LaunchedEffect(recording) {
         if (recording is RecordingState.Saved || recording is RecordingState.Failed) {
             delay(4_000L)
@@ -211,13 +206,8 @@ fun RecorderScreen(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Live level history
-// ---------------------------------------------------------------------------
-
 /**
  * Rolling window of the native RMS meter, kept off the Compose snapshot list.
- *
  * The values live in a plain FloatArray and only [revision] is observable. The
  * visualizer reads it inside its draw scope, so a new level redraws the Canvas
  * without recomposing the screen around it.
@@ -227,7 +217,6 @@ private class LevelHistory(val size: Int = 42) {
     val values = FloatArray(size)
     var revision by mutableIntStateOf(0)
 
-    /** Shifts left and appends [value]; allocation-free, 42 moves per poll. */
     fun push(value: Float) {
         for (index in 0 until size - 1) values[index] = values[index + 1]
         values[size - 1] = value
@@ -240,13 +229,7 @@ private class LevelHistory(val size: Int = 42) {
     }
 }
 
-/**
- * Keeps a short rolling history of the native RMS meter.
- *
- * The native side exposes the level as a lock-free atomic read, so polling it at
- * ~30 fps crosses JNI with a single float and no allocation. The history is what
- * gives the bars memory instead of twitching to a single sample.
- */
+/** Polls the native RMS meter at about 30 fps for the visualizer. */
 @Composable
 private fun rememberLevelHistory(active: Boolean, size: Int = 42): LevelHistory {
     val history = remember(size) { LevelHistory(size) }
@@ -266,10 +249,6 @@ private fun rememberLevelHistory(active: Boolean, size: Int = 42): LevelHistory 
     return history
 }
 
-// ---------------------------------------------------------------------------
-// Visualiser
-// ---------------------------------------------------------------------------
-
 @Composable
 private fun VisualizerCard(
     style: VisualizerStyle,
@@ -281,8 +260,6 @@ private fun VisualizerCard(
     val secondary = MaterialTheme.colorScheme.secondary
     val active = state is RecordingState.Active
 
-    // Kept as State and read inside DrawScope: an infinite animation must redraw
-    // the canvas, not recompose the card 60 times a second.
     val pulse = rememberInfiniteTransition(label = "wave").animateFloat(
         initialValue = 0f,
         targetValue = 2f * PI.toFloat() * 3f,
@@ -319,8 +296,6 @@ private fun VisualizerCard(
                     .fillMaxWidth()
                     .height(96.dp),
             ) {
-                // Reading the revision here (draw scope, not composition) makes
-                // the level poll invalidate only this Canvas draw.
                 val revision = levels.revision
                 drawWave(
                     style = style,
@@ -365,11 +340,7 @@ private fun subtitleFor(state: RecordingState): String = when (state) {
     is RecordingState.Failed -> state.message
 }
 
-/**
- * Live rendering. When idle the geometry synthesises a gentle envelope so the
- * card is not dead; while recording every bar is driven by the measured RMS of
- * the processed signal, which is what the user actually hears.
- */
+/** Draws idle motion or live bars from the measured RMS level. */
 private fun DrawScope.drawWave(
     style: VisualizerStyle,
     levels: FloatArray,
@@ -379,8 +350,6 @@ private fun DrawScope.drawWave(
     primary: Color,
     accent: Color,
 ) {
-    // `revision` is already read by the caller's draw block; referenced here so
-    // the parameter stays part of the draw contract without a warning-free hack.
     @Suppress("UNUSED_VARIABLE")
     val drawRevision = revision
     val midY = size.height / 2f
@@ -390,7 +359,6 @@ private fun DrawScope.drawWave(
             val slot = size.width / count
             val barWidth = slot * 0.45f
             levels.forEachIndexed { index, level ->
-                // sqrt expands the quiet end so speech at -30 dBFS is visible.
                 val measured = (Math.sqrt(level.toDouble()).toFloat() * 2.4f).coerceIn(0.02f, 1f)
                 val synthetic = idleEnvelope(index, count)
                 val factor = if (active) measured else synthetic
@@ -439,11 +407,7 @@ private fun idleEnvelope(index: Int, count: Int): Float {
     return envelope.coerceIn(0.08f, 1f)
 }
 
-// ---------------------------------------------------------------------------
-// Controls
-// ---------------------------------------------------------------------------
-
-/** One DSP toggle: its label plus the current state and setter. */
+/** One DSP toggle with its label and setter. */
 private class DspToggle(
     val labelRes: Int,
     val checked: Boolean,
@@ -460,7 +424,6 @@ private fun DspChipRow(dsp: DspSettings, viewModel: RecorderViewModel) {
         DspToggle(R.string.dsp_raw_bypass, dsp.rawBypass, viewModel::setRawBypass),
     )
 
-    // Wrapping row: all four toggles stay visible instead of clipping off-screen.
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -468,8 +431,6 @@ private fun DspChipRow(dsp: DspSettings, viewModel: RecorderViewModel) {
         toggles.forEach { toggle ->
             FilterChip(
                 selected = toggle.checked,
-                // Toggles stay live during a take: the native chain rebuilds at a
-                // frame boundary, so flipping them never interrupts capture.
                 onClick = { toggle.onChange(!toggle.checked) },
                 label = { Text(stringResource(toggle.labelRes)) },
             )

@@ -6,9 +6,7 @@
 namespace sui {
 namespace {
 
-// Ogg CRC-32: polynomial 0x04C11DB7, MSB first, no input/output reflection,
-// initial value 0, no final XOR. This is not the zlib CRC, and getting it wrong
-// produces files that every decoder rejects, so it is spelled out here.
+// Ogg CRC-32 (not zlib CRC): poly 0x04C11DB7, MSB first, init 0, no final XOR.
 constexpr std::array<std::uint32_t, 256> makeCrcTable() {
     std::array<std::uint32_t, 256> table{};
     for (std::uint32_t i = 0; i < 256; ++i) {
@@ -34,9 +32,7 @@ std::uint32_t oggCrc(const std::uint8_t* data, std::size_t size) {
 constexpr std::uint8_t kFlagBos = 0x02;
 constexpr std::uint8_t kFlagEos = 0x04;
 
-/// Flush a page once it reaches this many payload bytes. Small enough that a
-/// crash loses at most a fraction of a second, large enough that the 27-byte
-/// page header does not dominate a 32 kbps stream.
+/// Flush a page at about 4 KB.
 constexpr std::size_t kTargetPageBytes = 4096;
 
 void putLe32(std::uint8_t* dst, std::uint32_t value) {
@@ -53,8 +49,7 @@ void putLe64(std::uint8_t* dst, std::uint64_t value) {
 }
 
 std::size_t lacingCount(std::size_t packetSize) {
-    // A packet whose size is an exact multiple of 255 still needs a zero
-    // terminator segment, otherwise the next packet is glued onto it.
+    // A multiple of 255 still needs a zero terminator segment.
     return packetSize / 255 + 1;
 }
 
@@ -88,7 +83,6 @@ bool OggOpusWriter::open(const std::string& path, int channels, std::uint32_t sa
     pending_.clear();
     pendingBytes_ = 0;
 
-    // --- OpusHead (RFC 7845 §5.1) -----------------------------------------
     std::uint8_t head[19];
     std::memcpy(head, kOpusHeadMagic, 8);
     head[8] = 1; // version
@@ -103,7 +97,6 @@ bool OggOpusWriter::open(const std::string& path, int channels, std::uint32_t sa
         return false;
     }
 
-    // --- OpusTags ----------------------------------------------------------
     static const char kEncoderVendor[] = "Sui";
     std::vector<std::uint8_t> tags;
     const std::size_t tagsSize = 8 + 4 + sizeof(kEncoderVendor) + 4;
@@ -161,8 +154,7 @@ bool OggOpusWriter::flushPage(bool endOfStream) {
     }
     if (pending_.empty()) {
         if (!endOfStream) return true;
-        // A recording stopped before any audio was encoded still needs a valid
-        // EOS page so decoders do not treat the file as truncated.
+        // Always end with an EOS page.
         return writePage(kFlagEos, granulePos_, nullptr, 0, nullptr, 0);
     }
 

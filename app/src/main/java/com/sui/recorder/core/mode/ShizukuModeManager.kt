@@ -19,18 +19,8 @@ import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 
 /**
- * ModeManager backed by the Shizuku API.
- *
- * The effective mode is the user's stored preference filtered by what is
- * actually usable: Shizuku requested, installed, running and permitted. Every
- * call into Shizuku is wrapped — if the binder is absent or dies between two
- * calls, Sui reports Base Mode instead of an error. The binder-death listener is
- * sticky in practice (it also fires for a binder that is already gone), so a
- * cold start with Shizuku stopped resolves to Base with no user action.
- *
- * Switching is live: [setPreferredMode] writes the preference, the collector
- * below sees it and refreshes, so the pill and the recorder's capture preset
- * follow within a frame without an app restart.
+ * Shizuku-backed mode manager. Reports Base Mode when Shizuku is missing,
+ * denied or dies. Mode switches apply live.
  */
 class ShizukuModeManager(
     private val context: Context,
@@ -122,8 +112,6 @@ class ShizukuModeManager(
     }
 
     override fun setPreferredMode(mode: PrivilegeMode) {
-        // Update the reported preference first so the switch does not flick back
-        // while the write is in flight; the collector confirms it afterwards.
         _state.update { it.copy(preferred = mode) }
         refresh()
 
@@ -136,11 +124,7 @@ class ShizukuModeManager(
         _state.update { it.copy(fallbackOccurred = false) }
     }
 
-    /**
-     * Shizuku went away while we were running. Drop to Base Mode immediately so
-     * the caller can restart capture on standard streams; the recorder session
-     * itself is not torn down.
-     */
+    /// Drops to Base Mode when Shizuku dies; capture keeps running.
     private fun handleBinderLost() {
         _state.update { previous ->
             previous.copy(

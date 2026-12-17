@@ -45,13 +45,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * Keeps a capture session alive while Sui is in the background.
- *
- * The service owns the native session lifecycle: it resolves the destination,
- * opens the recording, keeps the process awake, mirrors state into
- * [RecordingController] and tears everything down on stop. It is deliberately
- * not bound — the UI only sends actions and observes the shared state, so an
- * activity recreation cannot interrupt a take.
+ * Runs capture in the background. The service owns the native session and
+ * publishes state through [RecordingController].
  */
 class RecordingForegroundService : Service() {
 
@@ -115,26 +110,16 @@ class RecordingForegroundService : Service() {
         super.onDestroy()
     }
 
-    // ---------------------------------------------------------------------
     // Session lifecycle
-    // ---------------------------------------------------------------------
 
     private fun beginSession() {
         if (startJob?.isActive == true || filePath != null) return
 
-        // The platform requires the notification to exist almost immediately
-        // after startForegroundService, so post a "preparing" one synchronously
-        // and refine it once the streams are live.
         startForegroundCompat(getString(R.string.recording_state_starting))
         controller.publish(RecordingState.Starting)
 
         startJob = scope.launch {
-            // Track the destination so a failed or cancelled start can remove
-            // the file that the native side may already have created.
             var destination: java.io.File? = null
-            // Opening the file and the Oboe streams blocks, so it must stay off
-            // the main thread. If a stop cancels this coroutine while the engine
-            // is opening, the engine still has to be closed.
             val prepared = try {
                 withContext(Dispatchers.IO) {
                     val settings = container.settingsRepository.settings.first()
@@ -143,16 +128,11 @@ class RecordingForegroundService : Service() {
                     val format = settings.encoding.format
                     val bitrateKbps = settings.encoding.bitrateKbps
 
-                    // Elevated mode is the only way to ask for a truly unprocessed input
-                    // path; Base Mode keeps the speech-recognition preset.
-                    val preset = if (container.modeManager.state.value.isElevated) {
-                        CapturePreset.Unprocessed
-                    } else {
-                        CapturePreset.VoiceRecognition
-                    }
+                    // Unprocessed input is very quiet on many devices. Keep the
+                    // 0.1.0 preset that gave normal microphone gain.
+                    val preset = CapturePreset.VoiceRecognition
 
-                    // The endpoint is applied before the stream opens, so capture starts
-                    // on the selected device instead of being moved afterwards.
+                    // Apply the endpoint before opening the stream.
                     val deviceId = InputRouting.resolve(this@RecordingForegroundService, settings.input)
                     NativeEngine.setInputDeviceId(deviceId)
 
@@ -178,8 +158,6 @@ class RecordingForegroundService : Service() {
                     }
                 }
             } catch (cancelled: CancellationException) {
-                // The stop arrived while the engine was opening; close it now
-                // and remove the file the native side may have created.
                 withContext(NonCancellable) { NativeEngine.stopRecording() }
                 destination?.delete()
                 throw cancelled
@@ -193,8 +171,6 @@ class RecordingForegroundService : Service() {
                 return@launch
             }
 
-            // The user may have hit stop while the streams were opening; the
-            // start call is blocking, so the answer only arrives here.
             if (!isActive) {
                 NativeEngine.stopRecording()
                 destination?.delete()
@@ -211,9 +187,6 @@ class RecordingForegroundService : Service() {
             paused = false
 
             bookmarkCount = 0
-            // Tags describe the graph the take was captured with. They are held
-            // on the shared controller until the save, because the row only
-            // exists once the container is finalised.
             controller.setSessionTags(prepared.tags)
 
             acquireWakeLock()
@@ -230,13 +203,7 @@ class RecordingForegroundService : Service() {
         val tags: List<String>,
     )
 
-    /**
-     * Drops a marker at the current position.
-     *
-     * Bookmarks are stored per file rather than in the session state: the player
-     * reads the same store, so a marker taken while recording is immediately
-     * jumpable once the take is saved.
-     */
+    /// Adds a bookmark at the current position.
     private fun addBookmark() {
         val path = filePath ?: return
         val position = elapsedMillis()
@@ -249,12 +216,7 @@ class RecordingForegroundService : Service() {
         }
     }
 
-    /**
-     * Moves a running take to the endpoint the settings now name.
-     *
-     * The native side reopens the input stream; a failed reopen stops capture,
-     * so the take is finalised and reported rather than saved with silence.
-     */
+    /// Switches a running take to the selected input device.
     private fun applyInputRouting(sourceName: String?) {
         if (filePath == null) return
         scope.launch {
@@ -302,8 +264,6 @@ class RecordingForegroundService : Service() {
     private fun endSession() {
         val path = filePath
         if (path == null) {
-            // Still opening: abandon the start instead of letting it publish a
-            // session nobody is listening to.
             startJob?.cancel()
             controller.publish(RecordingState.Idle)
             stopForegroundCompat()
@@ -319,9 +279,6 @@ class RecordingForegroundService : Service() {
         val duration = elapsedMillis()
         NativeEngine.stopRecording()
 
-        // The envelope the DSP thread built is already complete and the file is
-        // closed, so the index entry, its peaks and its duration are written in
-        // one go here. Copy the array now: the next take would overwrite it.
         val peaks = NativeEngine.recordingPeaks().toList()
         container.recordingRepository.save(path, duration, controller.sessionTags(), peaks)
         controller.setSessionTags(emptyList())
@@ -364,16 +321,12 @@ class RecordingForegroundService : Service() {
         )
     }
 
-    /** Elapsed wall time minus paused spans; the container's timeline, not the clock. */
     private fun elapsedMillis(): Long {
         if (startedAtMillis == 0L) return 0L
         val now = if (paused) pausedAtMillis else SystemClock.elapsedRealtime()
         return (now - startedAtMillis - pausedTotalMillis).coerceAtLeast(0L)
     }
 
-    // ---------------------------------------------------------------------
-    // Foreground notification
-    // ---------------------------------------------------------------------
 
     private fun startForegroundCompat(text: String) {
         val notification = buildNotification(text)
@@ -482,9 +435,6 @@ class RecordingForegroundService : Service() {
         }
     }
 
-    // ---------------------------------------------------------------------
-    // Wake lock
-    // ---------------------------------------------------------------------
 
     @SuppressLint("WakelockTimeout")
     private fun acquireWakeLock() {
@@ -492,9 +442,6 @@ class RecordingForegroundService : Service() {
         val power = getSystemService(PowerManager::class.java) ?: return
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
             setReferenceCounted(false)
-            // Held for exactly as long as the session is live; released in
-            // endSession/onDestroy. A timeout here would silently stop the CPU
-            // keeping up with the writer thread.
             acquire()
         }
     }

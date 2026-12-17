@@ -7,21 +7,9 @@
 namespace sui {
 
 /**
- * Waveform envelope of a recording, accumulated while it is being captured.
- *
- * The Library renders one bar per bucket, so the only thing it needs is a
- * coarse peak profile. Computing that at save time means decoding the finished
- * file again, which is exactly the lag 0.1.0 showed whenever the Library opened.
- * This builds the profile from the frames that pass through the DSP thread
- * instead, so it is ready the moment `stop()` returns.
- *
- * The bucket count is fixed, but the recording length is not, so the envelope
- * keeps halving its resolution: once all 100 slots are used, every pair is
- * merged and each slot covers twice as much audio. That is O(slots) work, it
- * happens on the DSP thread, and it never allocates.
- *
- * Not thread safe: `pushFrame()` runs on the DSP thread, and only after `stop()`
- * has joined that thread may anyone read the result.
+ * Fixed-size peak envelope built on the DSP thread while recording.
+ * When all slots fill, adjacent pairs merge and resolution halves.
+ * Read only after `stop()` has joined the DSP thread.
  */
 class PeakEnvelope {
 public:
@@ -36,11 +24,9 @@ public:
         finished_ = false;
     }
 
-    /// Adds one processed frame. `count` is normally `kFrameSize`.
     void pushFrame(const std::int16_t* frame, int count) noexcept {
         if (frame == nullptr || count <= 0 || finished_) return;
 
-        // Peak of this frame, normalised to [0, 1].
         std::int32_t peak = 0;
         for (int i = 0; i < count; ++i) {
             const std::int32_t value = frame[i] < 0 ? -frame[i] : frame[i];
@@ -53,7 +39,6 @@ public:
         if (framesInSlot_ >= framesPerSlot_) commitSlot();
     }
 
-    /// Publishes the partial last slot. Call once, after the final frame.
     void finish() noexcept {
         if (finished_) return;
         if (framesInSlot_ > 0) commitSlot();
@@ -72,7 +57,6 @@ private:
         framesInSlot_ = 0;
     }
 
-    /// Halves the resolution so there is room for another slot.
     void merge() noexcept {
         const int half = kSlots / 2;
         for (int i = 0; i < half; ++i) {

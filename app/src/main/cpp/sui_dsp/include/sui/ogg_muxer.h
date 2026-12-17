@@ -8,16 +8,8 @@
 namespace sui {
 
 /**
- * Minimal Ogg container writer for a single Opus logical stream.
- *
- * The project deliberately does not vendor libogg: an Ogg muxer for one
- * elementary stream is a few hundred lines, and pulling in another dependency
- * for it would add more surface than it removes. This writes exactly what a
- * player needs to see: an `OpusHead` page with the BOS flag, an `OpusTags` page,
- * and audio pages carrying one or more packets each, closed with an EOS page.
- *
- * Everything here runs on the writer thread, never in the audio callback, so
- * allocation is allowed. The writer is not thread safe.
+ * Ogg writer for a single Opus stream: OpusHead, OpusTags, audio pages and
+ * an EOS page. Runs on the writer thread; not thread safe.
  */
 class OggOpusWriter {
 public:
@@ -27,13 +19,7 @@ public:
     OggOpusWriter(const OggOpusWriter&) = delete;
     OggOpusWriter& operator=(const OggOpusWriter&) = delete;
 
-    /**
-     * Creates (truncates) `path` and writes the two header pages.
-     *
-     * @param preSkip  encoder delay in 48 kHz samples, from opus_encoder_ctl
-     * @param channels 1 for mono, 2 for stereo
-     * @return false when the file cannot be opened or headers cannot be written
-     */
+    /// Creates `path` and writes the two header pages.
     bool open(const std::string& path, int channels, std::uint32_t sampleRate,
               std::int32_t preSkip, std::uint32_t serial);
 

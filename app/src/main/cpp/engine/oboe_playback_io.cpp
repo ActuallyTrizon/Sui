@@ -31,16 +31,13 @@ bool OboePlaybackIO::openLocked() {
         ->setFormat(oboe::AudioFormat::I16)
         ->setChannelCount(oboe::ChannelCount::Mono)
         ->setSampleRate(kSampleRate)
-        // The engine is hard-wired to 48 kHz mono; let AAudio convert when the
-        // device runs at another rate instead of outputting silence.
         ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
         ->setDataCallback(this)
         ->setErrorCallback(this);
 
     oboe::Result result = builder.openStream(stream_);
     if (result != oboe::Result::OK || stream_ == nullptr) {
-        // A device that will not give an exclusive low latency path still has to
-        // be able to play. Power saving never rejects the request outright.
+        // Retry with power saving when low latency is refused.
         builder.setPerformanceMode(oboe::PerformanceMode::PowerSaving)
             ->setSharingMode(oboe::SharingMode::Shared);
         result = builder.openStream(stream_);
@@ -56,8 +53,6 @@ bool OboePlaybackIO::openLocked() {
     deviceChannels_ = std::max(1, stream_->getChannelCount());
     deviceFloat_ = stream_->getFormat() == oboe::AudioFormat::Float;
     if (deviceRate_ != kSampleRate || deviceChannels_ != 1) {
-        // The engine cannot feed a different rate or channel layout; fail the
-        // open with a clear reason instead of playing silence.
         lastError_ = "output stream opened at " + std::to_string(deviceRate_) + " Hz, " +
                      std::to_string(deviceChannels_) + " channel(s)";
         closeLocked();
@@ -102,10 +97,6 @@ void OboePlaybackIO::stop() {
 
 oboe::DataCallbackResult OboePlaybackIO::onAudioReady(oboe::AudioStream* stream,
                                                       void* audioData, int32_t numFrames) {
-    // Two conditions can make the requested geometry unplayable: a device rate
-    // other than 48 kHz, and a channel count other than mono. The engine is
-    // hard-wired to 48 kHz mono, so those cases get silence instead of a
-    // pitched or deskewed take.
     const bool geometryOk = stream->getSampleRate() == kSampleRate &&
                             stream->getChannelCount() == 1 && numFrames <= kMaxFrames;
 
@@ -119,7 +110,6 @@ oboe::DataCallbackResult OboePlaybackIO::onAudioReady(oboe::AudioStream* stream,
         return oboe::DataCallbackResult::Continue;
     }
 
-    // The engine produces int16; a float device gets the conversion here.
     engine_.pull(staging_, numFrames);
 
     if (stream->getFormat() == oboe::AudioFormat::Float) {
@@ -138,8 +128,7 @@ void OboePlaybackIO::onErrorAfterClose(oboe::AudioStream* /*stream*/, oboe::Resu
     if (!running_.load()) return;
     if (restarting_.exchange(true)) return;
 
-    // Route change (headset, Bluetooth): reopen and keep playing. The engine's
-    // ring absorbs the short gap.
+    // Reopen after a route change, such as a headset unplug.
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!running_.load()) {

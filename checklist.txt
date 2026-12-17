@@ -179,21 +179,42 @@ Source review candidates (0.2.1, not fixed yet)
        Fixed: removed `setAecTailMs`; the ticker clears `isPlaying` when the snapshot
        is null; delete treats an already-missing file as removed and clears its rows.
 
-Sui 0.2.2 checklist (open, not started)
-=======================================
+Sui 0.2.2 checklist (released 2026-12-17)
+=========================================
 
 Carried over from 0.2.1
 -----------------------
-[ ] 1. Naming field preview spacing (0.2.1 item 20, unconfirmed on a device).
-       Check the layout of the preview text under the naming template field.
-[ ] 2. Verify the 0.2.1 fixes 21–30 on a device, especially playback drain at EOF
+[x] 1. Naming field preview spacing (0.2.1 item 20, unconfirmed on a device).
+       Reviewed the source: the preview is standard `supportingText` on an
+       `OutlinedTextField`, with no custom padding or clipping. No layout defect
+       found. Close unless it is seen again on a device.
+[ ] 2. Verify the 0.2.1 fixes 21-30 on a device, especially playback drain at EOF
        (27), Opus pre-skip trimming (29) and the 24-bit stereo downmix (22).
+       Static checks pass, but no Android device is available here. Device test
+       is still needed before calling this complete.
 
 Known limits to review
 ----------------------
-[ ] 3. A-B loop precision: confirm whether the loop point overshoots by up to one
-       tick as README states, or whether decoder-thread looping now avoids it.
-[ ] 4. Non-48 kHz WAV input is refused in playback and offline render. Decide
-       whether to resample or keep the refusal and document it.
-[ ] 5. System audio loopback is not implemented. Review whether MediaProjection
-       capture is in scope for 0.2.2.
+[x] 3. A-B loop precision: reviewed the decoder loop. It checks the B point on
+       each 480 sample chunk and seeks before reading past it, so worst case
+       overshoot is about 10 ms, not one 100 ms UI tick. README corrected.
+[x] 4. Non-48 kHz WAV input is refused in playback and offline render. Decision:
+       keep the refusal and document it in README. Sui records 48 kHz only.
+[x] 5. System audio loopback is not implemented. It needs MediaProjection and a
+       different capture path, so it is out of scope for 0.2.2.
+
+Microphone regression (0.2.1)
+-----------------------------
+[x] 6. Microphone input barely registers and recordings are nearly inaudible.
+       Regression from 0.1.0. Two causes: `InputRouting` bound the default
+       `MicBottom` choice to one `AudioDeviceInfo` id instead of the platform
+       default, which can select a low gain secondary mic; and elevated Shizuku
+       mode used `CapturePreset.Unprocessed`, which many devices treat as very
+       quiet. Fix: `MicBottom` resolves to 0 (platform default), and capture
+       always uses `CapturePreset.VoiceRecognition` as in 0.1.0. Explicit top,
+       Bluetooth and wired routes still bind their device.
+
+Cleanup
+-------
+[x] 7. Comment and code style pass across Kotlin and C++ sources.
+[x] 8. README and PROGRESS shortened; repository link fixed; version 0.2.2.

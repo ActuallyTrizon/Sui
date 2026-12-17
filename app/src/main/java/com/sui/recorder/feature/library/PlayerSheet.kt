@@ -54,13 +54,7 @@ import java.util.Locale
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 private const val SKIP_MS = 5_000L
 
-/**
- * Player surface for the recording the library has open.
- *
- * The waveform here is the same envelope the list draws, but with the played
- * portion filled, bookmarks as ticks and the A-B region shaded. Seeking is a
- * tap or drag on it, which is why the sheet keeps the transport to a single row.
- */
+/** Player sheet for the open recording. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlayerSheet(

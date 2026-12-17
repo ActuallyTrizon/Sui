@@ -83,8 +83,6 @@ bool PlaybackEngine::open(const std::string& path, std::string* error) {
 
 void PlaybackEngine::close() {
     if (!running_.exchange(false)) {
-        // Nothing was running; still release the source so a failed open leaves
-        // no handle behind.
         source_.close();
         if (sonic_ != nullptr) {
             sonicDestroyStream(sonic_);
@@ -115,11 +113,7 @@ void PlaybackEngine::close() {
 
 void PlaybackEngine::play() {
     if (!source_.isOpen()) return;
-    if (ended_.exchange(false)) {
-        // Replaying a finished take starts from the beginning rather than from
-        // the silent tail.
-        seekTo(0);
-    }
+    if (ended_.exchange(false)) seekTo(0);
     playing_.store(true);
     gate_.notify_all();
 }
@@ -144,8 +138,6 @@ float PlaybackEngine::setSpeed(float speed) {
         std::lock_guard<std::mutex> lock(positionMutex_);
         const float old = speed_.load(std::memory_order_relaxed);
         if (clamped != old) {
-            // Rebase the listener position at the old speed before switching, so
-            // changing speed never rescales the part already played.
             const double played =
                 static_cast<double>(outputFramesPlayed_.load(std::memory_order_relaxed));
             const double base = static_cast<double>(seekBaseMs_.load(std::memory_order_relaxed));
@@ -180,8 +172,6 @@ std::int64_t PlaybackEngine::positionMs() const noexcept {
         base = static_cast<double>(seekBaseMs_.load(std::memory_order_relaxed));
         speed = static_cast<double>(speed_.load(std::memory_order_relaxed));
     }
-    // Output frames are slowed down or sped up by Sonic, so the source position
-    // advances by (played * speed) from the last seek or speed change.
     const double sourceMs = base + played * speed * 1000.0 / kSampleRate;
     const double duration = static_cast<double>(source_.durationMs());
     return static_cast<std::int64_t>(std::min(sourceMs, duration));
@@ -193,14 +183,10 @@ std::string PlaybackEngine::lastError() const {
 }
 
 void PlaybackEngine::performSeek(std::int64_t ms) {
-    // Ask the output callback to drop what is buffered, then wait (briefly) for
-    // it to do so. Without the handshake the ring would replay up to 80 ms of
-    // the audio the listener just skipped past.
+    // Drop buffered output before moving the source.
     discardPending_.store(true);
     discardRequested_.store(true);
 
-    // The callback runs every few milliseconds, so this is a very short wait in
-    // practice; the timeout only protects against a stream that never ticks.
     const auto deadline = std::chrono::steady_clock::now() + 60ms;
     while (discardPending_.load() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(1ms);
@@ -226,8 +212,6 @@ void PlaybackEngine::drainSonic() {
     for (;;) {
         const int available = sonicSamplesAvailable(sonic_);
         if (available <= 0) return;
-        // Only move what the ring can take, so Sonic's own buffer applies the
-        // back pressure instead of the ring silently dropping audio.
         const std::size_t free = out_.availableWrite();
         if (free == 0) return;
         const int take = static_cast<int>(
@@ -244,8 +228,6 @@ void PlaybackEngine::decoderLoop() {
     std::int16_t chunk[kChunk];
 
     while (running_.load(std::memory_order_relaxed)) {
-        // Seek requests are served whether or not the engine is playing, so the
-        // playhead can be moved while paused without a stale position.
         const std::int64_t requested = seekRequestMs_.exchange(-1);
         if (requested >= 0) {
             performSeek(requested);
@@ -264,7 +246,7 @@ void PlaybackEngine::decoderLoop() {
             sonicSpeed_ = speed;
         }
 
-        // A-B loop: wrap before reading past the B point.
+        // Wrap at B before reading past it.
         const std::int64_t loopStart = loopStartMs_.load(std::memory_order_relaxed);
         const std::int64_t loopEnd = loopEndMs_.load(std::memory_order_relaxed);
         if (loopStart >= 0 && loopEnd > loopStart && source_.positionMs() >= loopEnd) {
@@ -272,8 +254,7 @@ void PlaybackEngine::decoderLoop() {
             continue;
         }
 
-        // End of file: let Sonic's buffered tail and the ring finish draining
-        // before reporting ended, so the last frames are actually played.
+        // Drain Sonic and the ring before reporting ended.
         if (eof_.load(std::memory_order_relaxed)) {
             if (sonic_ != nullptr) drainSonic();
             const bool sonicEmpty =
@@ -287,7 +268,6 @@ void PlaybackEngine::decoderLoop() {
             continue;
         }
 
-        // Keep the ring topped up without spinning.
         if (out_.availableWrite() < static_cast<std::size_t>(kChunk)) {
             std::this_thread::sleep_for(2ms);
             continue;
@@ -301,8 +281,6 @@ void PlaybackEngine::decoderLoop() {
             continue;
         }
         if (read == 0) {
-            // Source exhausted: flush Sonic's buffered tail and let the loop
-            // above drain the ring before reporting ended.
             eof_.store(true);
             if (sonic_ != nullptr) sonicFlushStream(sonic_);
             continue;
@@ -321,7 +299,6 @@ void PlaybackEngine::pull(std::int16_t* dst, int frames) noexcept {
     if (dst == nullptr || frames <= 0) return;
 
     if (discardRequested_.exchange(false)) {
-        // Consumer side of the seek handshake: drop everything buffered.
         std::int16_t sink[512];
         while (out_.read(sink, sizeof(sink) / sizeof(sink[0])) > 0) {
         }
@@ -330,7 +307,6 @@ void PlaybackEngine::pull(std::int16_t* dst, int frames) noexcept {
 
     const std::size_t got = out_.read(dst, static_cast<std::size_t>(frames));
     if (got < static_cast<std::size_t>(frames)) {
-        // Underrun: silence, never a repeat of stale audio.
         std::memset(dst + got, 0, sizeof(std::int16_t) * (static_cast<std::size_t>(frames) - got));
     }
 

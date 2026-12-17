@@ -8,18 +8,9 @@ import com.sui.recorder.core.util.NamingTemplate
 import java.io.File
 import java.time.LocalDateTime
 
-/**
- * Resolves where a take is written and what it is called.
- *
- * Phase 3 writes into the app's own external files directory: it needs no
- * storage permission on any supported API level and is visible over MTP/adb for
- * anyone who wants the raw file. Publishing into the shared Music collection
- * through MediaStore arrives with the library in Phase 4, which also owns
- * indexing and deletion.
- */
+/** Chooses recording paths in the app's external files folder. */
 object RecordingStorage {
 
-    /** Subdirectory inside the app's external Music folder. */
     private const val FOLDER = "Sui"
 
     fun directory(context: Context): File {
@@ -32,12 +23,7 @@ object RecordingStorage {
         OutputFormat.Wav16, OutputFormat.Wav24 -> "wav"
     }
 
-    /**
-     * Builds a unique destination for a new take.
-     *
-     * Two takes started within the same second would otherwise collide, so a
-     * numeric suffix is appended until the name is free.
-     */
+    /// Builds a unique destination for a new take.
     fun newRecording(
         context: Context,
         settings: AppSettings,

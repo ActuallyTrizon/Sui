@@ -24,7 +24,7 @@
     <string name="mode_dialog_base_title">Base Mode</string>
     <string name="mode_dialog_base_body">Rootless capture through RECORD_AUDIO and a microphone foreground service. Works on every device with no setup.</string>
     <string name="mode_dialog_shizuku_title">Shizuku Mode</string>
-    <string name="mode_dialog_shizuku_body">Adds unprocessed input routing, internal audio loopback where the device policy allows it, and elevated process priority so OEM battery managers stop dropping buffers.</string>
+    <string name="mode_dialog_shizuku_body">Adds elevated process priority, CPU affinity and a wake lock so OEM battery managers stop dropping buffers.</string>
     <string name="mode_status_installed">Shizuku installed</string>
     <string name="mode_status_not_installed">Shizuku not installed</string>
     <string name="mode_status_running">Service running</string>
@@ -37,7 +37,7 @@
     <string name="mode_fallback_notice">Shizuku stopped. Sui fell back to Base Mode without interrupting the session.</string>
     <string name="mode_dismiss">Dismiss</string>
     <string name="mode_prefer">Use Shizuku Mode</string>
-    <string name="mode_prefer_desc">Shizuku is running and permitted, so Sui asks for an unprocessed input path and a higher process priority. Turn it off to record in Base Mode.</string>
+    <string name="mode_prefer_desc">Shizuku is running and permitted, so Sui uses a higher process priority. Turn it off to record in Base Mode.</string>
     <string name="mode_prefer_locked">Grant the Shizuku permission to switch this on.</string>
     <string name="mode_prefer_unavailable">Shizuku is not running, so Sui records in Base Mode until it is.</string>
 
@@ -176,7 +176,7 @@
     <string name="cd_bookmark">Add bookmark</string>
     <string name="recorder_bookmarks_count">%1$d bookmark(s)</string>
     <string name="cd_accent_swatch">Select accent color</string>
-    <string name="phase_note">0.2.1 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
+    <string name="phase_note">0.2.2 — capture, DSP, library and playback all run on-device. Sui declares no network permission.</string>
 
     <!-- About card. The avatar is bundled (drawable-nodpi/dev_avatar_trizon.jpg)
          so the card works with no network permission and no cached copy. -->

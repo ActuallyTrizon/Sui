@@ -7,13 +7,7 @@
 
 namespace sui {
 
-/**
- * Plain WAV sink for the `Wav16` / `Wav24` output formats.
- *
- * Written with a placeholder RIFF/data size that is patched on close, so the
- * file is always playable even if the recording is interrupted. Runs on the
- * writer thread only.
- */
+/** WAV sink for Wav16 and Wav24. Patches header sizes on close. */
 class WavWriter {
 public:
     WavWriter() = default;
@@ -50,8 +44,6 @@ public:
             return true;
         }
 
-        // 24-bit: widen in blocks instead of per byte so the writer thread stays
-        // cheap. The frame size is fixed, so a stack block is enough.
         std::int32_t block[512 * 2];
         const std::size_t perBlock = sizeof(block) / sizeof(block[0]);
         std::size_t remaining = frameCount * static_cast<std::size_t>(channels_);
@@ -78,7 +70,6 @@ public:
         if (file_ == nullptr) return true;
 
         bool ok = true;
-        // Patch the two size fields now that the payload length is known.
         if (std::fseek(file_, 4, SEEK_SET) == 0) {
             const std::uint32_t riffSize = static_cast<std::uint32_t>(36 + dataBytes_);
             ok = writeLe32(riffSize) && ok;

@@ -5,16 +5,8 @@ import com.sui.recorder.core.model.MediaMetadata
 import com.sui.recorder.core.model.OutputFormat
 
 /**
- * Kotlin side of the native audio engine.
- *
- * The C++ library registers these methods from `JNI_OnLoad` (see sui_jni.cpp),
- * so the class name and signatures here are the contract. Loading is guarded:
- * a device where the native library fails to load degrades to "unavailable"
- * rather than crashing on first use, which keeps the UI usable for library and
- * settings work.
- *
- * Control calls are cheap but not free (start/stop open files and streams); the
- * metering getters are single atomic reads and are safe to poll every frame.
+ * Kotlin bridge to the native engine. Methods are registered from JNI_OnLoad,
+ * so these signatures are the contract. Calls fail softly when loading fails.
  */
 object NativeEngine {
 
@@ -26,21 +18,13 @@ object NativeEngine {
     val buildInfo: String
         get() = if (loaded) runCatching { nativeBuildInfo() }.getOrDefault(UNAVAILABLE) else UNAVAILABLE
 
-    /** Internal DSP clock. Always 48 kHz; exposed for diagnostics only. */
     val sampleRate: Int
         get() = if (loaded) runCatching { nativeSampleRate() }.getOrDefault(FALLBACK_SAMPLE_RATE) else FALLBACK_SAMPLE_RATE
 
-    /** DSP frame size. Always 480 samples (10 ms @ 48 kHz). */
     val frameSize: Int
         get() = if (loaded) runCatching { nativeFrameSize() }.getOrDefault(FALLBACK_FRAME_SIZE) else FALLBACK_FRAME_SIZE
 
-    // --- recording lifecycle -------------------------------------------------
 
-    /**
-     * Opens [request]'s file, starts the DSP and writer threads, then starts the
-     * Oboe streams. Returns false if already recording, if the file cannot be
-     * created, or if the input stream cannot be opened.
-     */
     fun startRecording(request: RecordingRequest, dsp: DspSettings): Boolean = guarded {
         nativeStartRecording(
             path = request.path,
@@ -60,7 +44,6 @@ object NativeEngine {
         )
     }
 
-    /** Finalises the container and releases the streams. Idempotent. */
     fun stopRecording(): Boolean = guarded { nativeStopRecording() }
 
     fun pauseRecording(): Boolean = guarded { nativePauseRecording() }
@@ -73,10 +56,9 @@ object NativeEngine {
     val isPaused: Boolean
         get() = if (loaded) runCatching { nativeIsPaused() }.getOrDefault(false) else false
 
-    /** Monitoring only does something when the output stream opened. */
     fun setMonitorEnabled(enabled: Boolean): Boolean = guarded { nativeSetMonitorEnabled(enabled) }
 
-    /** Applies live changes; returns the clamped values the engine actually uses. */
+    /// Returns the clamped values the engine uses.
     fun setDspConfig(dsp: DspSettings): DspSettings? = if (loaded) {
         runCatching {
             val values = nativeSetDspConfig(
@@ -100,17 +82,13 @@ object NativeEngine {
         null
     }
 
-    // --- metering ------------------------------------------------------------
 
-    /** Smoothed RMS of the processed signal, 0..1. */
     val amplitude: Float
         get() = if (loaded) runCatching { nativeGetAmplitude() }.getOrDefault(0f) else 0f
 
-    /** Instantaneous peak of the last frame, 0..1. */
     val peak: Float
         get() = if (loaded) runCatching { nativeGetPeak() }.getOrDefault(0f) else 0f
 
-    /** RNNoise speech probability of the last frame, 0..1. */
     val speechProbability: Float
         get() = if (loaded) runCatching { nativeGetSpeechProbability() }.getOrDefault(0f) else 0f
 
@@ -130,7 +108,6 @@ object NativeEngine {
         null
     }
 
-    /** Device rate, resampling, xruns, restarts and the last stream error. */
     val audioDiagnostics: String
         get() = if (loaded) {
             runCatching { nativeGetAudioDiagnostics() }.getOrDefault(UNAVAILABLE)
@@ -138,13 +115,7 @@ object NativeEngine {
             UNAVAILABLE
         }
 
-    /**
-     * Round-trips tuning values through the native clamp so the UI shows exactly
-     * what the audio thread will use.
-     *
-     * @return {vadThreshold, aecTailMs, agcTargetDb, noiseSuppression, aecFilterSamples}
-     *         or null when the engine is unavailable.
-     */
+    /// Returns {vadThreshold, aecTailMs, agcTargetDb, noiseSuppression, aecFilterSamples}.
     fun sanitizeTuning(
         vadThreshold: Float,
         aecTailMs: Int,
@@ -157,14 +128,7 @@ object NativeEngine {
         null
     }
 
-    // --- library / offline processing ---------------------------------------
-
-    /**
-     * Container metadata, or null when the file is not a Sui container or the
-     * engine is unavailable. Reads headers only, so it is cheap enough to run
-     * for every file the library lists; the caller still moves it off the main
-     * thread because it touches disk.
-     */
+    /** Reads container metadata; returns null for unknown files. */
     fun probeRecording(path: String): MediaMetadata? {
         if (!loaded) return null
         return runCatching {
@@ -184,23 +148,13 @@ object NativeEngine {
         }.getOrNull()
     }
 
-    /**
-     * Peak envelope of the decoded file, `buckets` values in [0, 1]. Empty when
-     * the file cannot be decoded (a full decode, so call it off the main
-     * thread).
-     */
+    /** Full decode into a peak envelope; call off the main thread. */
     fun analyseRecording(path: String, buckets: Int = DEFAULT_PEAK_BUCKETS): FloatArray {
         if (!loaded) return FloatArray(0)
         return runCatching { nativeAnalyseRecording(path, buckets) }.getOrDefault(FloatArray(0))
     }
 
-    /**
-     * Runs the enhancement graph over an existing 48 kHz WAV take and writes a
-     * new container.
-     *
-     * @return null when the engine is unavailable, an empty string on success,
-     *         otherwise the reason it failed (already user-facing)
-     */
+    /// Returns null if unavailable, an empty string on success, or the error.
     fun renderRecording(
         input: String,
         output: String,
@@ -229,33 +183,16 @@ object NativeEngine {
         }.getOrNull()
     }
 
-    // --- device routing ------------------------------------------------------
-
-    /**
-     * Selects the capture endpoint by `AudioDeviceInfo` id; 0 uses the platform
-     * default. A running take moves to the new endpoint.
-     */
+    /// Selects an input device; 0 uses the platform default.
     fun setInputDeviceId(deviceId: Int): Boolean = guarded { nativeSetInputDeviceId(deviceId) }
 
-    /**
-     * Waveform envelope of the take that just finished, one value per bucket.
-     *
-     * The DSP thread builds it while recording, so this is a copy of an array
-     * that already exists rather than a decode of the saved file. Empty while a
-     * recording is running.
-     */
+    /// Live waveform envelope; empty while recording.
     fun recordingPeaks(): FloatArray {
         if (!loaded) return FloatArray(0)
         return runCatching { nativeGetRecordingPeaks() }.getOrDefault(FloatArray(0))
     }
 
-    // --- native playback -----------------------------------------------------
-
-    /**
-     * Points the native player at [path] and opens the output stream.
-     *
-     * @return null on success, otherwise a user-facing reason it failed
-     */
+    /// Returns null on success, otherwise the error text.
     fun playbackOpen(path: String): String? {
         if (!loaded) return UNAVAILABLE
         return runCatching { nativePlaybackOpen(path) }
@@ -270,20 +207,15 @@ object NativeEngine {
 
     fun playbackSeekTo(positionMs: Long): Boolean = guarded { nativePlaybackSeekTo(positionMs) }
 
-    /** A-B loop region; pass -1 for both bounds to clear it. */
     fun playbackSetLoop(startMs: Long, endMs: Long) {
         if (!loaded) return
         runCatching { nativePlaybackSetLoop(startMs, endMs) }
     }
 
-    /** Returns the speed actually applied after clamping. */
     fun playbackSetSpeed(speed: Float): Float =
         if (loaded) runCatching { nativePlaybackSetSpeed(speed) }.getOrDefault(1f) else 1f
 
-    /**
-     * {positionMs, durationMs, playing, ended, bufferedMs}, or null when the
-     * engine is unavailable.
-     */
+    /// {positionMs, durationMs, playing, ended, bufferedMs}
     fun playbackState(): LongArray? = if (loaded) {
         runCatching { nativePlaybackState() }.getOrNull()
     } else {
@@ -302,8 +234,6 @@ object NativeEngine {
     private fun guarded(block: () -> Boolean): Boolean =
         if (loaded) runCatching(block).getOrDefault(false) else false
 
-    // Registered by name from JNI_OnLoad; `@JvmStatic` keeps them static so the
-    // C++ side receives a jclass exactly like the implementations expect.
     @JvmStatic
     external fun nativeBuildInfo(): String
 
@@ -321,8 +251,6 @@ object NativeEngine {
         noiseSuppression: Float,
     ): FloatArray
 
-    // Named parameters here are for the Kotlin caller only; JNI binds by
-    // position and signature.
     @JvmStatic
     external fun nativeStartRecording(
         path: String,

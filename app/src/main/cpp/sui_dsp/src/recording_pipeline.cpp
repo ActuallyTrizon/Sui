@@ -13,8 +13,6 @@ namespace {
 constexpr std::uint16_t kMaxOpusPacket = 1276;
 
 std::uint32_t nextStreamSerial() noexcept {
-    // Just needs to differ between files; the low bits keep it recognisable in
-    // a hex dump without pretending to be a random number generator.
     const auto now = std::chrono::system_clock::now().time_since_epoch();
     return 0x53756900u ^ static_cast<std::uint32_t>(
                               std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
@@ -65,8 +63,6 @@ bool RecordingPipeline::start(const std::string& path, const RecordingConfig& co
         }
     }
 
-    // The sink is opened here on the control thread, but used only by the
-    // writer thread after it starts, so there is no sharing to synchronise.
     bool opened = false;
     if (useOgg_) {
         int lookahead = 0;
@@ -89,7 +85,6 @@ bool RecordingPipeline::start(const std::string& path, const RecordingConfig& co
 
 bool RecordingPipeline::stop() {
     if (!running_.load()) {
-        // Still drain a sink that was opened but never started.
         if (!useOgg_) wav_.close();
         return true;
     }
@@ -114,11 +109,7 @@ bool RecordingPipeline::stop() {
 void RecordingPipeline::pause() { paused_.store(true); }
 
 void RecordingPipeline::resume() {
-    if (paused_.exchange(false)) {
-        // Adaptive filters ran on discarded audio while paused; start clean.
-        // The reset is deferred to the DSP thread so it cannot race process().
-        chain_.requestReset();
-    }
+    if (paused_.exchange(false)) chain_.requestReset();
 }
 
 void RecordingPipeline::setTuning(const DspTuning& tuning) { chain_.setTuning(tuning); }
@@ -130,8 +121,6 @@ std::size_t RecordingPipeline::pushCapture(const std::int16_t* samples,
     }
     const std::size_t written = capture_.write(samples, count);
     if (written < count) {
-        // The DSP thread is behind; drop the excess rather than block the
-        // audio callback. Losing a few milliseconds beats an xrun.
         captureSamplesDropped_.fetch_add(count - written, std::memory_order_relaxed);
     }
     return written;
@@ -139,7 +128,7 @@ std::size_t RecordingPipeline::pushCapture(const std::int16_t* samples,
 
 void RecordingPipeline::pushFarEnd(const std::int16_t* samples, std::size_t count) noexcept {
     if (samples == nullptr || count == 0) return;
-    farEnd_.write(samples, count); // loss of reference audio only degrades AEC
+    farEnd_.write(samples, count);
 }
 
 bool RecordingPipeline::openEncoder(const RecordingConfig& config) {
@@ -157,7 +146,6 @@ bool RecordingPipeline::openEncoder(const RecordingConfig& config) {
     opus_encoder_ctl(encoder_, OPUS_SET_COMPLEXITY(10));
     opus_encoder_ctl(encoder_, OPUS_SET_SIGNAL(config.voipApplication ? OPUS_SIGNAL_VOICE
                                                                      : OPUS_SIGNAL_MUSIC));
-    // Redundancy only pays off over a lossy transport; recordings go to a file.
     opus_encoder_ctl(encoder_, OPUS_SET_INBAND_FEC(0));
     return true;
 }
@@ -189,26 +177,18 @@ void RecordingPipeline::dspLoop() {
         const std::size_t got = capture_.read(frame + filled,
                                               static_cast<std::size_t>(kFrameSize - filled));
         if (got == 0) {
-            // On stop, everything already queued is still encoded; only then does
-            // the loop exit, so `stop()` does not truncate the tail of a take.
+            // On stop, finish all queued audio before exiting.
             if (!active) break;
-            // Nothing yet: Oboe delivers in bursts, usually every few ms. The
-            // wait is short enough not to add audible latency and keeps this
-            // thread off the CPU when the stream is idle.
             std::this_thread::sleep_for(std::chrono::microseconds(500));
             continue;
         }
         filled += static_cast<int>(got);
         if (filled < kFrameSize) {
-            // A trailing partial frame below 480 samples cannot be encoded at the
-            // fixed geometry; it is dropped rather than padded into artificial
-            // silence.
             if (!active) break;
             continue;
         }
         filled = 0;
 
-        // Capture is mono; the reference is whatever the monitor stream played.
         const std::size_t refRead = farEnd_.read(reference, kFrameSize);
         if (refRead < static_cast<std::size_t>(kFrameSize)) {
             std::memset(reference + refRead, 0,
@@ -230,12 +210,8 @@ void RecordingPipeline::dspLoop() {
             monitor_.write(frame, kFrameSize);
         }
 
-        // The Library's waveform is built here, from the samples that were just
-        // encoded, so opening the Library never has to decode a file again.
         envelope_.pushFrame(frame, kFrameSize);
 
-        // Level metering: RMS normalised to full scale, with a light
-        // exponential smoothing so the visualiser does not twitch per frame.
         float sumSquares = 0.0f;
         float maxAbs = 0.0f;
         for (int i = 0; i < kFrameSize; ++i) {
@@ -260,10 +236,6 @@ void RecordingPipeline::dspLoop() {
             }
             writerCv_.notify_one();
         } else {
-            // WAV is a straight passthrough: 24-bit stereo frames do not fit the
-            // Opus packet bound, so they go straight from here to the sink. This
-            // thread is already off the audio callback, and WAV is the
-            // compatibility format rather than the low-latency path.
             if (wav_.writeFrames(frame, static_cast<std::size_t>(kFrameSize))) {
                 bytesWritten_.fetch_add(
                     static_cast<std::uint64_t>(kFrameSize) *
@@ -308,8 +280,6 @@ void RecordingPipeline::writerLoop() {
 
 std::vector<float> RecordingPipeline::peaks() {
     std::vector<float> out;
-    // Reading the envelope while capture is running would race with the DSP
-    // thread that fills it; the caller only asks once the take is saved.
     if (running_.load(std::memory_order_relaxed)) return out;
 
     envelope_.finish();

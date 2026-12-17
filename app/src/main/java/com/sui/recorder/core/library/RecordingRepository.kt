@@ -35,17 +35,7 @@ data class LibraryState(
     val isEmpty: Boolean get() = !loading && entries.isEmpty()
 }
 
-/**
- * Single source of truth for the recordings list.
- *
- * Room holds the index and pushes every change to the UI as a new emission of
- * [state], so a take that finishes appears without a restart and without a
- * rescan. The folder on disk is still authoritative: [refresh] reconciles the
- * two, adding files that have no row and dropping rows whose file is gone.
- *
- * Waveform data is written once, when the take is saved, from the envelope the
- * DSP thread built during capture. Nothing here decodes audio for the list.
- */
+/** Keeps Room in sync with the recordings folder. */
 class RecordingRepository(
     private val context: Context,
     private val dao: RecordingDao,
@@ -62,14 +52,8 @@ class RecordingRepository(
             LibraryState(loading = busy, entries = rows.map(::toEntry))
         }.stateIn(scope, SharingStarted.Eagerly, LibraryState())
 
-    // --- reconciliation with the folder --------------------------------------
+    /// Re-reads the folder and imports old notes once.
 
-    /**
-     * Re-reads the folder and imports the pre-Room notes once.
-     *
-     * Serialized so two callers (ViewModel init and the Library screen
-     * entering composition) cannot import the same legacy notes twice.
-     */
     suspend fun refresh() = withContext(Dispatchers.IO) {
         refreshMutex.withLock {
             reconciling.value = true
@@ -92,10 +76,7 @@ class RecordingRepository(
 
         for (file in files) {
             val row = known[file.absolutePath]
-            // A new file, or one whose size changed under us (re-render, rename
-            // by hand, MTP copy): probe it and take one envelope measurement.
             if (row == null || row.sizeBytes != file.length()) {
-                // Pass 0 so the freshly probed duration wins over any old row.
                 dao.upsert(snapshot(file, row?.tags.orEmpty(), 0L))
             }
         }
@@ -106,10 +87,7 @@ class RecordingRepository(
         }
     }
 
-    /**
-     * Adds the notes the old DataStore held for recordings that are now in the
-     * index. No-ops after the first call.
-     */
+    /// Imports notes from the old DataStore once.
     private suspend fun importLegacyNotes() {
         val notes = runCatching { legacy.drain() }.getOrDefault(emptyList())
         if (notes.isEmpty()) return
@@ -135,18 +113,8 @@ class RecordingRepository(
         }
     }
 
-    // --- saving a take -------------------------------------------------------
+    /// Saves a finished take using its live waveform envelope.
 
-    /**
-     * Records a take that has just been finalised.
-     *
-     * [peaks] comes from the live envelope (`NativeEngine.recordingPeaks()`), so
-     * a capture never pays for a decode of its own file. The insert runs in this
-     * repository's scope rather than the caller's: the foreground service stops
-     * right after a save, and its scope would cancel the write mid-flight.
-     *
-     * @param durationMs container duration; a zero falls back to the probe
-     */
     fun save(path: String, durationMs: Long, tags: List<String>, peaks: List<Float>) {
         scope.launch {
             runCatching {
@@ -162,12 +130,9 @@ class RecordingRepository(
         }
     }
 
-    /** Removes a take and its bookmarks. */
     suspend fun delete(entry: RecordingEntry): Boolean = withContext(Dispatchers.IO) {
         val file = File(entry.path)
         val deleted = runCatching { file.delete() }.getOrDefault(false)
-        // A file that is already gone still counts as removed, so the index entry
-        // can be cleaned up instead of reporting a failure forever.
         val removed = deleted || !file.exists()
         if (removed) {
             dao.delete(entry.path)
@@ -176,12 +141,8 @@ class RecordingRepository(
         removed
     }
 
-    /**
-     * Renames a take on disk and in the index, keeping its extension.
-     *
-     * The new base name is sanitised like a template result; a blank result or
-     * a name already taken in the folder is refused rather than overwriting.
-     */
+    /// Renames a take on disk and in the index.
+
     suspend fun rename(entry: RecordingEntry, newBaseName: String): Result<RecordingEntry> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -201,12 +162,8 @@ class RecordingRepository(
             }
         }
 
-    /**
-     * Applies the enhancement graph to an existing WAV or Opus take.
-     *
-     * The result is a sibling file with a `-clean` suffix in the format chosen
-     * in settings, so the original take is never touched.
-     */
+    /// Writes a `-clean` copy of a take with the current DSP settings.
+
     suspend fun reRender(entry: RecordingEntry, settings: AppSettings): Result<File> {
         if (!entry.canReRender) {
             return Result.failure(IllegalStateException("Only 48 kHz recordings can be re-rendered offline."))
@@ -238,16 +195,9 @@ class RecordingRepository(
         }
     }
 
-    // --- bookmarks -----------------------------------------------------------
-
     fun bookmarks(path: String): Flow<List<Long>> = dao.observeBookmarks(path)
 
-    /**
-     * Drops a marker at [positionMs]; taps closer than 250 ms are one marker.
-     *
-     * @return true when a new marker was inserted, false when it merged into an
-     *         existing one, so callers can keep their counters truthful
-     */
+    /// Adds a bookmark; returns false when it merges into a nearby one.
     suspend fun addBookmark(path: String, positionMs: Long): Boolean {
         if (positionMs < 0) return false
         return withContext(Dispatchers.IO) {
@@ -273,9 +223,6 @@ class RecordingRepository(
         withContext(Dispatchers.IO) { dao.deleteBookmark(path, positionMs) }
     }
 
-    // --- mapping -------------------------------------------------------------
-
-    /** Builds a row from the file itself; the only place that reads a container. */
     private fun snapshot(
         file: File,
         tags: List<String>,
@@ -336,8 +283,6 @@ class RecordingRepository(
     }
 
     private companion object {
-        // Extensions the probe understands; anything else in the folder is left
-        // alone rather than listed as an unreadable recording.
         val SUPPORTED_EXTENSIONS = setOf("opus", "ogg", "wav")
         const val BOOKMARK_MERGE_MS = 250L
     }

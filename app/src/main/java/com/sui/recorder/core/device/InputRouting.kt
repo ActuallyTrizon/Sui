@@ -26,7 +26,9 @@ object InputRouting {
         val inputs = inputs(context)
         if (inputs.isEmpty()) return 0
         return when (source) {
-            InputSource.MicBottom -> builtInMic(inputs, preferTop = false)?.id ?: 0
+            // The platform default input is the main bottom mic. Binding it to
+            // one AudioDeviceInfo id can select a low-gain secondary mic.
+            InputSource.MicBottom -> 0
             InputSource.MicTop -> builtInMic(inputs, preferTop = true)?.id ?: 0
             InputSource.Bluetooth -> bluetooth(inputs)?.id ?: 0
             InputSource.WiredHeadset -> wired(inputs)?.id ?: 0

@@ -40,7 +40,6 @@ bool OboeAudioIO::start(oboe::InputPreset preset, bool monitor) {
         return false;
     }
     if (monitor_ && !openOutputLocked()) {
-        // Monitoring is a convenience: losing it must not lose the recording.
         logW("monitor output unavailable, continuing capture only");
         monitor_ = false;
     }
@@ -67,11 +66,9 @@ bool OboeAudioIO::setInputDeviceId(int deviceId) {
     if (deviceId < 0) deviceId = 0;
     deviceId_ = deviceId;
 
-    // Not running: the value is picked up by the next start().
     if (!running_.load()) return true;
 
-    // Running: move the stream to the new endpoint. The capture ring keeps the
-    // audio that was already queued, so the seam is a few milliseconds wide.
+    // Reopen on the new endpoint while keeping queued audio.
     if (input_ != nullptr) {
         input_->requestStop();
         input_->close();
@@ -119,17 +116,11 @@ bool OboeAudioIO::openInputLocked() {
         ->setFormat(oboe::AudioFormat::I16)
         ->setChannelCount(oboe::ChannelCount::Mono)
         ->setSampleRate(kSampleRate)
-        // The graph is hard-wired to 48 kHz, so let AAudio do the rate
-        // conversion when the device runs at 44.1 kHz instead.
         ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
-        // The DSP graph does its own voice processing, so ask the platform for an
-        // unprocessed capture path where one exists. VoiceRecognition is the
-        // closest preset that does not enable the vendor AGC/AEC.
         ->setInputPreset(preset_)
         ->setDataCallback(this)
         ->setErrorCallback(this);
 
-    // 0 is Oboe's "default endpoint", which is what an unset selection means.
     if (deviceId_ > 0) builder.setDeviceId(deviceId_);
 
     const oboe::Result result = builder.openStream(input_);
@@ -169,9 +160,6 @@ bool OboeAudioIO::openOutputLocked() {
         return false;
     }
 
-    // The monitor tap is produced at 48 kHz; a device that insists on another
-    // output rate would play it at the wrong speed, so monitoring is dropped
-    // instead of being silently pitch shifted.
     if (output_->getSampleRate() != kSampleRate ||
         output_->getChannelCount() != 1 ||
         output_->getFormat() != oboe::AudioFormat::I16) {
@@ -226,7 +214,6 @@ oboe::DataCallbackResult OboeAudioIO::onAudioReady(oboe::AudioStream* stream, vo
         return oboe::DataCallbackResult::Continue;
     }
 
-    // --- monitor output ---------------------------------------------------
     if (stream->getFormat() != oboe::AudioFormat::I16 || stream->getChannelCount() != 1) {
         std::memset(audioData, 0, sizeof(std::int16_t) * static_cast<std::size_t>(numFrames));
         return oboe::DataCallbackResult::Continue;
@@ -236,11 +223,10 @@ oboe::DataCallbackResult OboeAudioIO::onAudioReady(oboe::AudioStream* stream, vo
     const std::size_t wanted = static_cast<std::size_t>(numFrames);
     const std::size_t got = pipeline_.readMonitor(dst, wanted);
     if (got < wanted) {
-        // Underrun: play silence rather than repeat stale audio.
         std::memset(dst + got, 0, sizeof(std::int16_t) * (wanted - got));
     }
 
-    // What the speaker just played is exactly the far-end echo path.
+    // The monitor output is the far-end reference for AEC.
     pipeline_.pushFarEnd(dst, wanted);
     return oboe::DataCallbackResult::Continue;
 }
@@ -248,9 +234,6 @@ oboe::DataCallbackResult OboeAudioIO::onAudioReady(oboe::AudioStream* stream, vo
 void OboeAudioIO::onErrorAfterClose(oboe::AudioStream* /*stream*/, oboe::Result error) {
     if (!running_.load()) return;
 
-    // A route change (headset unplugged, Bluetooth connected) closes the stream.
-    // Reopening from here is supported and keeps the session alive; the ring
-    // buffers absorb the few milliseconds of silence at the seam.
     if (restarting_.exchange(true)) return;
 
     {

@@ -61,8 +61,6 @@ class SettingsViewModel(
 
     fun setInputSource(source: InputSource) {
         edit { copy(input = source) }
-        // A running take moves to the new endpoint right away instead of only
-        // picking it up on the next recording.
         recordingController.applyInputRouting(source)
     }
 
@@ -70,7 +68,6 @@ class SettingsViewModel(
         modeManager.requestShizukuPermission()
     }
 
-    /** Switches the running mode live, without an app restart. */
     fun setPreferredMode(shizuku: Boolean) {
         modeManager.setPreferredMode(if (shizuku) PrivilegeMode.Shizuku else PrivilegeMode.Base)
     }
@@ -88,9 +85,7 @@ class SettingsViewModel(
                 next
             }
             val next = updated ?: return@launch
-            // DSP tuning written from Settings must reach a running take too,
-            // not only the next one. Other settings leave the graph alone so
-            // they do not trigger an AEC rebuild.
+            // Apply DSP changes to a running take.
             if (dspChanged && recordingController.state.value is RecordingState.Active) {
                 NativeEngine.setDspConfig(next.dsp)
                 recordingController.setSessionTags(next.dsp.toTags().map { it.token })

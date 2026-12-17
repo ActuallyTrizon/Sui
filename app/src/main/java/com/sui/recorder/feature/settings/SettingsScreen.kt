@@ -250,8 +250,6 @@ private fun NamingSection(settings: AppSettings, viewModel: SettingsViewModel) {
     var template by remember(settings.namingTemplate) { mutableStateOf(settings.namingTemplate) }
     val issue = NamingTemplate.issue(template)
 
-    // Debounced write: the text field stays responsive without a DataStore
-    // transaction per keystroke. An invalid template is kept local until fixed.
     LaunchedEffect(template) {
         delay(NAMING_DEBOUNCE_MS)
         if (issue == null && template != settings.namingTemplate) {
@@ -259,8 +257,7 @@ private fun NamingSection(settings: AppSettings, viewModel: SettingsViewModel) {
         }
     }
 
-    // Leaving Settings inside the debounce window cancels the effect above, so
-    // flush a valid pending template when the section leaves composition.
+    // Save a valid pending template when the section is closed.
     val latestTemplate by rememberUpdatedState(template)
     val latestSaved by rememberUpdatedState(settings.namingTemplate)
     DisposableEffect(Unit) {
@@ -395,7 +392,6 @@ private fun InputSection(
     elevated: Boolean,
 ) {
     val context = LocalContext.current
-    // One AudioManager query per selected source, not one per recomposition.
     val available = remember(settings.input) { InputRouting.isAvailable(context, settings.input) }
     SectionCard(title = stringResource(R.string.settings_section_input)) {
         val options = buildList {
@@ -409,8 +405,6 @@ private fun InputSection(
         }
         ChoiceChips(
             options = options,
-            // The real endpoint is resolved from AudioManager when a stream opens,
-            // so a missing device falls back to the default instead of failing.
             selected = settings.input,
             onSelected = viewModel::setInputSource,
         )
@@ -443,7 +437,7 @@ private fun AboutSection() {
     val versionName = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.2.1"
+        }.getOrNull() ?: "0.2.2"
     }
     SectionCard(title = stringResource(R.string.about_title)) {
         Row(

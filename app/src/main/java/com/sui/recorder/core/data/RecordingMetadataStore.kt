@@ -22,22 +22,10 @@ data class LegacyNotes(
     val tags: List<String>,
 )
 
-/**
- * One-way import of the 0.2.0 development notes into Room.
- *
- * Before Phase 3, bookmarks and DSP tags lived in preferences, keyed by path.
- * They now live in the `bookmarks` table and in `recordings.tags`, so this reads
- * the old keys once, hands them to the repository and marks the store migrated.
- * Nothing writes here anymore; the file is deleted in a later release once no
- * device can still hold the old layout.
- */
+/** One-way import of old bookmarks and tags into Room. */
 class LegacyMetadataStore(private val dataStore: DataStore<Preferences>) {
 
-    /**
-     * Reads and retires the old notes.
-     *
-     * @return the notes, or an empty list when the store was already migrated
-     */
+    /// Returns old notes, or an empty list if already migrated.
     suspend fun drain(): List<LegacyNotes> {
         val snapshot = try {
             dataStore.data.first()
