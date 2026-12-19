@@ -2,7 +2,7 @@
 
 # The native engine registers its methods from C++ in JNI_OnLoad, but keep the
 # holder object and its members reachable so R8 never renames or strips them.
--keep class com.sui.recorder.core.nativebridge.NativeEngine { *; }
+-keep class com.trizon.sui.core.nativebridge.NativeEngine { *; }
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }

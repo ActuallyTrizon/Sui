@@ -441,7 +441,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
         return JNI_ERR;
     }
 
-    jclass clazz = env->FindClass("com/sui/recorder/core/nativebridge/NativeEngine");
+    jclass clazz = env->FindClass("com/trizon/sui/core/nativebridge/NativeEngine");
     if (clazz == nullptr) {
         return JNI_ERR;
     }

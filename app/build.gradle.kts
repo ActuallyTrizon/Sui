@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.sui.recorder"
+    namespace = "com.trizon.sui"
     // androidx.core 1.19.x declares minCompileSdk=37, and Compose 1.13.x declares
     // minCompileSdk=37 with minCompileMinorSdk=1, so the platform has to be 37.1.
     // targetSdk stays at 36: compiling against newer APIs is not a behaviour change.
@@ -19,7 +19,7 @@ android {
     ndkVersion = "27.0.12077973"
 
     defaultConfig {
-        applicationId = "com.sui.recorder"
+        applicationId = "com.trizon.sui"
         minSdk = 26
         targetSdk = 36
         versionCode = 4

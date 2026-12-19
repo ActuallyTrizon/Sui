@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- Shizuku elevation for unprocessed routing / loopback where the device allows it. -->
+    <!-- Shizuku elevation for elevated audio access where the device allows it. -->
     <uses-permission android:name="android.permission.CAPTURE_AUDIO_OUTPUT" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 

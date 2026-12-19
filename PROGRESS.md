@@ -13,6 +13,9 @@ the local `checklist.md` 0.2.3 section.
 - [x] LICENSE third party list updated: SpeexDSP removed, current dependencies added.
 - [x] Local checklist and roadmap renamed to `.md`; both are ignored along with `CLAUDE.md` and
       `AGENTS.md`. The `*.txt` ignore rule is gone.
+- [x] Package and application id moved from `com.sui.recorder` to `com.trizon.sui` across Kotlin,
+      Gradle, ProGuard, the manifest and JNI. Old app data is not shared with the new id; a fresh
+      install is needed.
 - [ ] Open review items for 0.2.3: stereo Opus playback half length, early A-B loop wrap, main
       thread stop, input route failure state, silent playback output errors, and others listed in
       `checklist.md`.
