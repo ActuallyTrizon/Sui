@@ -66,7 +66,6 @@ private:
     float denoiseOutput_[kFrameSize]{};
 
     float gateGain_ = 1.0f;
-    float lastVad_ = 0.0f;
 };
 
 } // namespace sui

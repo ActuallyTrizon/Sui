@@ -42,7 +42,6 @@ struct DspTuning {
 };
 
 DspTuning sanitize(const DspTuning& in) noexcept;
-bool isValid(const DspTuning& in) noexcept;
 int aecFilterLengthSamples(const DspTuning& in) noexcept;
 bool linksThirdPartyDsp() noexcept;
 

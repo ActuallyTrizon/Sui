@@ -62,7 +62,6 @@ void DspChain::applyPendingTuning() noexcept {
     releaseStages();
     active_ = next;
     gateGain_ = 1.0f;
-    lastVad_ = 0.0f;
     buildStages(active_);
 }
 
@@ -129,7 +128,6 @@ void DspChain::resetAdaptiveState() {
     }
     releaseStages();
     gateGain_ = 1.0f;
-    lastVad_ = 0.0f;
     buildStages(current);
 }
 
@@ -138,7 +136,6 @@ float DspChain::process(std::int16_t* frame, const std::int16_t* farEnd) noexcep
 
     if (frame == nullptr) return 0.0f;
     if (active_.rawBypass) {
-        lastVad_ = 0.0f;
         return 0.0f;
     }
 
@@ -204,7 +201,6 @@ float DspChain::process(std::int16_t* frame, const std::int16_t* farEnd) noexcep
         frame[i] = toInt16(normalized_[i] * kFloatToInt16);
     }
 
-    lastVad_ = vad;
     return vad;
 }
 

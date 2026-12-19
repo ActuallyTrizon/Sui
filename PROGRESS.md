@@ -2,9 +2,25 @@
 
 Living status file, updated after each completed task.
 
-## 0.2.2 (current)
+## 0.2.3 (next)
 
-Status: released 2026-12-17. Full checklist in `checklist.txt`. One device check (item 2) is still open.
+Status: base prepared 2026-12-19. Version stays 0.2.2 until work on 0.2.3 starts. Findings are in
+the local `checklist.md` 0.2.3 section.
+
+- [x] Removed stale SpeexDSP, old build output and duplicate source archives from `third_party_cache/`.
+- [x] Renamed the CI workflow to `.github/workflows/build.yml` and fixed the README description.
+- [x] Source cleanup: unused imports, dead DAO and native helpers, spare blank lines.
+- [x] LICENSE third party list updated: SpeexDSP removed, current dependencies added.
+- [x] Local checklist and roadmap renamed to `.md`; both are ignored along with `CLAUDE.md` and
+      `AGENTS.md`. The `*.txt` ignore rule is gone.
+- [ ] Open review items for 0.2.3: stereo Opus playback half length, early A-B loop wrap, main
+      thread stop, input route failure state, silent playback output errors, and others listed in
+      `checklist.md`.
+
+## 0.2.2 (released 2026-12-17)
+
+Status: released 2026-12-17. Device check item 2 confirmed by the user on 2026-12-19. The microphone
+regression is fixed completely.
 
 - [x] Fixed the microphone gain regression from 0.2.0 and 0.2.1. The default `MicBottom` route no
       longer binds a specific `AudioDeviceInfo` id, it uses device id 0 so Android picks the main
@@ -24,8 +40,7 @@ Verification:
 
 - `python3 third_party_cache/check.py`: 53 source files, 171 strings, 43 Kotlin files, OK.
 - C++ syntax check on changed native files passed with host header stubs.
-- No JDK, Android SDK or device is available here. Kotlin compilation is left to CI. The mic fix
-  was not tested on a device.
+- The mic fix and the 0.2.1 fixes were confirmed on a device on 2026-12-19.
 
 ## 0.2.1 (released 2026-12-16)
 

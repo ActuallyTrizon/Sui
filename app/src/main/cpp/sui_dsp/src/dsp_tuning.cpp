@@ -49,16 +49,6 @@ DspTuning sanitize(const DspTuning& in) noexcept {
     return out;
 }
 
-bool isValid(const DspTuning& in) noexcept {
-    return in.vadThreshold >= kVadThresholdMin && in.vadThreshold <= kVadThresholdMax &&
-           in.aecTailMs >= kAecTailMsMin && in.aecTailMs <= kAecTailMsMax &&
-           in.agcTargetDb >= kAgcTargetDbMin && in.agcTargetDb <= kAgcTargetDbMax &&
-           in.noiseSuppression >= kNoiseSuppressionMin &&
-           in.noiseSuppression <= kNoiseSuppressionMax &&
-           std::isfinite(in.vadThreshold) && std::isfinite(in.agcTargetDb) &&
-           std::isfinite(in.noiseSuppression);
-}
-
 int aecFilterLengthSamples(const DspTuning& in) noexcept {
     const DspTuning t = sanitize(in);
     const int samples = kSampleRate * t.aecTailMs / 1000;

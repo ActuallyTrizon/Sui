@@ -23,7 +23,11 @@ SOFTWARE.
 ---
 
 Bundled third-party components keep their own licenses:
-  Oboe      Apache-2.0   https://github.com/google/oboe
-  libopus   BSD-3-Clause https://github.com/xiph/opus
-  SpeexDSP  BSD-3-Clause https://github.com/xiph/speexdsp
-  RNNoise   BSD-3-Clause https://github.com/xiph/rnnoise
+  Oboe                     Apache-2.0   https://github.com/google/oboe
+  libopus                  BSD-3-Clause https://github.com/xiph/opus
+  RNNoise                  BSD-3-Clause https://github.com/xiph/rnnoise
+  WebRTC Audio Processing  BSD-3-Clause https://github.com/jiemojiemo/webrtc-audio-processing-cmake
+  libogg                   BSD-3-Clause https://github.com/xiph/ogg
+  opusfile                 BSD-3-Clause https://github.com/xiph/opusfile
+  Sonic                    Apache-2.0   https://github.com/waywardgeek/sonic
+  abseil-cpp               Apache-2.0   https://github.com/abseil/abseil-cpp

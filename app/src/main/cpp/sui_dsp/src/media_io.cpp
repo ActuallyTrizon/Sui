@@ -74,7 +74,6 @@ private:
     FILE* file_ = nullptr;
 };
 
-
 struct WavFormat {
     int sampleRate = 0;
     int channels = 0;
@@ -187,7 +186,6 @@ private:
     std::int64_t totalFrames_ = 0;
     std::int64_t remaining_ = 0;
 };
-
 
 struct OpusStreamInfo {
     int channels = 0;

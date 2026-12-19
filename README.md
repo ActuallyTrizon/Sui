@@ -48,9 +48,9 @@ cd Sui
 ./gradlew assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/`. CI runs the same command on every push:
-`.github/workflows/debug.yml` with JDK 21, API 37.1, NDK 27 and three ABIs. It uploads
-`app-debug.apk`.
+The APK is written to `app/build/outputs/apk/debug/`. CI runs on every push in
+`.github/workflows/build.yml` with JDK 21, API 37.1, NDK 27 and three ABIs. It builds a signed
+release APK with `assembleRelease` and uploads `sui-release-apk`.
 
 Native libraries (`oboe`, `opus`, `rnnoise`, `webrtc audio processing`, `ogg`, `opusfile` and
 `sonic`) are fetched at configure time from pinned revisions. See
@@ -78,7 +78,7 @@ The audio callback does no allocation, locking, JNI or disk I/O.
 ## Where recordings live
 
 Takes are written to the app's external Music folder
-(`Android/data/com.sui.recorder/files/Music/Sui`). No storage permission is needed. Library
+(`Android/data/com.trizon.sui/files/Music/Sui`). No storage permission is needed. Library
 indexes that folder in place. Share uses a `FileProvider` URI. Export uses the Storage Access
 Framework. Bookmarks and DSP tags live in Room, keyed by path.
 
