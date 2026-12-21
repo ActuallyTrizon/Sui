@@ -129,6 +129,7 @@ void OboePlaybackIO::onErrorAfterClose(oboe::AudioStream* /*stream*/, oboe::Resu
     if (restarting_.exchange(true)) return;
 
     // Reopen after a route change, such as a headset unplug.
+    std::string failure;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!running_.load()) {
@@ -142,9 +143,11 @@ void OboePlaybackIO::onErrorAfterClose(oboe::AudioStream* /*stream*/, oboe::Resu
         } else {
             running_.store(false);
             closeLocked();
+            failure = lastError_.empty() ? std::string("audio output stopped") : lastError_;
         }
     }
     restarting_.store(false);
+    if (!failure.empty()) engine_.reportOutputError(failure);
 }
 
 int OboePlaybackIO::xrunCount() const {

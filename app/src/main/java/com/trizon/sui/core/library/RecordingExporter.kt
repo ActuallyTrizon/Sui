@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.trizon.sui.core.model.OutputFormat
+import com.trizon.sui.core.session.RecordingStorage
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,17 +31,19 @@ class RecordingExporter(private val context: Context) {
         return Intent.createChooser(send, entry.name)
     }
 
-    fun contentUri(entry: RecordingEntry): Uri = FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.files",
-        File(entry.path),
-    )
+    fun contentUri(entry: RecordingEntry): Uri {
+        val file = File(entry.path)
+        require(file.isFile && RecordingStorage.isManaged(context, file)) { "The recording is gone." }
+        return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    }
 
     /// Copies the recording into the document the user picked.
     suspend fun copyTo(entry: RecordingEntry, target: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val source = File(entry.path)
-            require(source.isFile) { "The recording is gone." }
+            require(source.isFile && RecordingStorage.isManaged(context, source)) {
+                "The recording is gone."
+            }
             val output = context.contentResolver.openOutputStream(target)
                 ?: error("Could not open the destination.")
             output.use { sink ->

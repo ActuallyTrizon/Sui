@@ -161,6 +161,16 @@ void PlaybackEngine::setLoop(std::int64_t startMs, std::int64_t endMs) {
     loopEndMs_.store(endMs);
 }
 
+void PlaybackEngine::reportOutputError(const std::string& message) {
+    {
+        std::lock_guard<std::mutex> lock(errorMutex_);
+        error_ = message.empty() ? "audio output stopped" : message;
+    }
+    playing_.store(false);
+    amplitude_.store(0.0f);
+    gate_.notify_all();
+}
+
 std::int64_t PlaybackEngine::positionMs() const noexcept {
     if (!source_.isOpen()) return 0;
     double played = 0.0;
@@ -246,11 +256,19 @@ void PlaybackEngine::decoderLoop() {
             sonicSpeed_ = speed;
         }
 
-        // Wrap at B before reading past it.
+        // Stop decoding at B, and wrap only when the played position reaches B.
         const std::int64_t loopStart = loopStartMs_.load(std::memory_order_relaxed);
         const std::int64_t loopEnd = loopEndMs_.load(std::memory_order_relaxed);
-        if (loopStart >= 0 && loopEnd > loopStart && source_.positionMs() >= loopEnd) {
+        const bool loopActive = loopStart >= 0 && loopEnd > loopStart;
+        const std::int64_t loopEndFrames =
+            loopActive ? (loopEnd / 1000) * kSampleRate + (loopEnd % 1000) * kSampleRate / 1000
+                       : 0;
+        if (loopActive && positionMs() >= loopEnd) {
             performSeek(loopStart);
+            continue;
+        }
+        if (loopActive && source_.positionFrames() >= loopEndFrames) {
+            std::this_thread::sleep_for(2ms);
             continue;
         }
 
@@ -273,7 +291,14 @@ void PlaybackEngine::decoderLoop() {
             continue;
         }
 
-        const int read = source_.read(chunk, kChunk);
+        int readFrames = kChunk;
+        if (loopActive) {
+            const std::int64_t remaining = loopEndFrames - source_.positionFrames();
+            if (remaining <= 0) continue;
+            readFrames = static_cast<int>(
+                std::min<std::int64_t>(readFrames, remaining));
+        }
+        const int read = source_.read(chunk, readFrames);
         if (read < 0) {
             std::lock_guard<std::mutex> lock(errorMutex_);
             error_ = "decode error";
@@ -303,6 +328,13 @@ void PlaybackEngine::pull(std::int16_t* dst, int frames) noexcept {
         while (out_.read(sink, sizeof(sink) / sizeof(sink[0])) > 0) {
         }
         discardPending_.store(false);
+    }
+
+    // Pause gates the output so buffered audio does not keep playing.
+    if (!playing_.load(std::memory_order_relaxed)) {
+        std::memset(dst, 0, sizeof(std::int16_t) * static_cast<std::size_t>(frames));
+        amplitude_.store(0.0f, std::memory_order_relaxed);
+        return;
     }
 
     const std::size_t got = out_.read(dst, static_cast<std::size_t>(frames));

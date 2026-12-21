@@ -13,28 +13,24 @@ import com.trizon.sui.core.model.OpusApplication
 import com.trizon.sui.core.model.OutputFormat
 import com.trizon.sui.core.library.toTags
 import com.trizon.sui.core.model.VisualizerStyle
-import com.trizon.sui.core.mode.ModeManager
-import com.trizon.sui.core.mode.PrivilegeMode
-import com.trizon.sui.core.mode.PrivilegeState
 import com.trizon.sui.core.nativebridge.NativeEngine
 import com.trizon.sui.core.session.RecordingController
 import com.trizon.sui.core.session.RecordingState
 import com.trizon.sui.di.AppContainer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsViewModel(
     private val repository: SettingsRepository,
-    private val modeManager: ModeManager,
     private val recordingController: RecordingController,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AppSettings())
-
-    val privilege: StateFlow<PrivilegeState> = modeManager.state
 
     fun setDynamicColor(enabled: Boolean) = edit { copy(theme = theme.copy(dynamicColor = enabled)) }
 
@@ -64,16 +60,6 @@ class SettingsViewModel(
         recordingController.applyInputRouting(source)
     }
 
-    fun requestShizukuPermission() {
-        modeManager.requestShizukuPermission()
-    }
-
-    fun setPreferredMode(shizuku: Boolean) {
-        modeManager.setPreferredMode(if (shizuku) PrivilegeMode.Shizuku else PrivilegeMode.Base)
-    }
-
-    fun dismissFallbackNotice() = modeManager.clearFallbackNotice()
-
     private fun edit(transform: AppSettings.() -> AppSettings) {
         viewModelScope.launch {
             var dspChanged = false
@@ -87,7 +73,7 @@ class SettingsViewModel(
             val next = updated ?: return@launch
             // Apply DSP changes to a running take.
             if (dspChanged && recordingController.state.value is RecordingState.Active) {
-                NativeEngine.setDspConfig(next.dsp)
+                withContext(Dispatchers.IO) { NativeEngine.setDspConfig(next.dsp) }
                 recordingController.setSessionTags(next.dsp.toTags().map { it.token })
             }
         }
@@ -100,7 +86,6 @@ class SettingsViewModel(
             initializer<SettingsViewModel> {
                 SettingsViewModel(
                     repository = container.settingsRepository,
-                    modeManager = container.modeManager,
                     recordingController = container.recordingController,
                 )
             }

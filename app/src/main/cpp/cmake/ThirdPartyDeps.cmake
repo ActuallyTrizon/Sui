@@ -49,12 +49,13 @@ set(SUI_OGG_REV      "db03f952b25717fd5c4938817c9290837a4ae1b2") # v1.3.6
 set(SUI_OPUSFILE_REV "0c237f414280000141a0fc0b21b17f12c8ae5ae0") # v0.12
 set(SUI_SONIC_REV    "b93885dcb70aae50c6f76b0fe4e0868f029a077e") # master 2026-03
 
-# sui_obtain_source(<out-var> <name> <github-owner/repo> <rev>)
+# sui_obtain_source(<out-var> <name> <github-owner/repo> <rev> <sha256>)
 #
 # Prefers a vendored copy (no network, no surprises for distro packagers) and
-# falls back to a pinned GitHub archive otherwise. The result is cached in
-# `<out-var>` as the source directory of that dependency.
-function(sui_obtain_source out_var name repo rev)
+# falls back to a pinned GitHub archive otherwise. The archive hash is checked
+# before extraction. The result is cached in `<out-var>` as the source
+# directory of that dependency.
+function(sui_obtain_source out_var name repo rev sha256)
     if(EXISTS "${SUI_THIRD_PARTY_DIR}/${name}")
         set(${out_var} "${SUI_THIRD_PARTY_DIR}/${name}" PARENT_SCOPE)
         message(STATUS "Sui: third-party ${name} <- vendored (${SUI_THIRD_PARTY_DIR}/${name})")
@@ -63,6 +64,7 @@ function(sui_obtain_source out_var name repo rev)
 
     FetchContent_Declare(${name}
         URL "https://github.com/${repo}/archive/${rev}.tar.gz"
+        URL_HASH SHA256=${sha256}
     )
     FetchContent_GetProperties(${name})
     if(NOT ${name}_POPULATED)
@@ -72,14 +74,22 @@ function(sui_obtain_source out_var name repo rev)
     message(STATUS "Sui: third-party ${name} <- ${repo}@${rev}")
 endfunction()
 
-sui_obtain_source(SUI_OBOE_SRC     oboe     "google/oboe"                               ${SUI_OBOE_REV})
-sui_obtain_source(SUI_OPUS_SRC     opus     "xiph/opus"                                 ${SUI_OPUS_REV})
-sui_obtain_source(SUI_RNNOISE_SRC  rnnoise  "xiph/rnnoise"                              ${SUI_RNNOISE_REV})
-sui_obtain_source(SUI_APM_SRC      apm      "jiemojiemo/webrtc-audio-processing-cmake"  ${SUI_APM_REV})
-sui_obtain_source(SUI_ABSEIL_SRC   abseil   "abseil/abseil-cpp"                         ${SUI_ABSEIL_REV})
-sui_obtain_source(SUI_OGG_SRC      ogg      "xiph/ogg"                                  ${SUI_OGG_REV})
-sui_obtain_source(SUI_OPUSFILE_SRC opusfile "xiph/opusfile"                             ${SUI_OPUSFILE_REV})
-sui_obtain_source(SUI_SONIC_SRC    sonic    "waywardgeek/sonic"                         ${SUI_SONIC_REV})
+sui_obtain_source(SUI_OBOE_SRC     oboe     "google/oboe"                               ${SUI_OBOE_REV}
+    bc605cc0cee75126ab22443a4b4eb3d2b69d0bdc3caf07450659a11798fcb4a1)
+sui_obtain_source(SUI_OPUS_SRC     opus     "xiph/opus"                                 ${SUI_OPUS_REV}
+    18e9d9e26565e279753aafb6823a482ef85ea9fddbfdcdbff8fd095b12dd96b6)
+sui_obtain_source(SUI_RNNOISE_SRC  rnnoise  "xiph/rnnoise"                              ${SUI_RNNOISE_REV}
+    5900832175a507e1ee5d4d596ff2c2b3a4eb66c59d2a12d33095c79e673e953d)
+sui_obtain_source(SUI_APM_SRC      apm      "jiemojiemo/webrtc-audio-processing-cmake"  ${SUI_APM_REV}
+    ae4eaa2a22ba041ebe187372fad38e57ef23b690263d7ff8182986f3ffbe4ce1)
+sui_obtain_source(SUI_ABSEIL_SRC   abseil   "abseil/abseil-cpp"                         ${SUI_ABSEIL_REV}
+    535446e459f25a6e8061fd48afb53a9ef517a8bdad13539a812f95a777ce5385)
+sui_obtain_source(SUI_OGG_SRC      ogg      "xiph/ogg"                                  ${SUI_OGG_REV}
+    20fb2b33748c24ddbbb5ad9e105cc258709a8703b5bd6d6480386bfd9c113be4)
+sui_obtain_source(SUI_OPUSFILE_SRC opusfile "xiph/opusfile"                             ${SUI_OPUSFILE_REV}
+    b7d0700675f64763f9c24c7c118be3e8e8c2118bc5896327abfc99a74979d14a)
+sui_obtain_source(SUI_SONIC_SRC    sonic    "waywardgeek/sonic"                         ${SUI_SONIC_REV}
+    b76d832649306b53e716c271014c0b8f89f6bcefc43e5068a2eca3cf1946324c)
 
 foreach(_dir IN ITEMS SUI_OBOE_SRC SUI_OPUS_SRC SUI_RNNOISE_SRC SUI_APM_SRC
                       SUI_ABSEIL_SRC SUI_OGG_SRC SUI_OPUSFILE_SRC SUI_SONIC_SRC)

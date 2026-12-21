@@ -14,6 +14,7 @@ import com.trizon.sui.core.model.AppSettings
 import com.trizon.sui.core.model.DspSettings
 import com.trizon.sui.core.model.EncodingSettings
 import com.trizon.sui.core.model.ThemeSettings
+import com.trizon.sui.core.util.NamingTemplate
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -65,7 +66,6 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             prefs[Keys.VISUALIZER] = updated.visualizer.name
             prefs[Keys.INPUT] = updated.input.name
             prefs[Keys.NAMING_TEMPLATE] = updated.namingTemplate
-            prefs[Keys.MODE] = updated.mode.name
         }
     }
 
@@ -89,13 +89,15 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             ),
             encoding = EncodingSettings(
                 format = prefs[Keys.FORMAT].toEnum(defaults.encoding.format),
-                bitrateKbps = prefs[Keys.BITRATE] ?: defaults.encoding.bitrateKbps,
+                bitrateKbps = (prefs[Keys.BITRATE] ?: defaults.encoding.bitrateKbps)
+                    .coerceIn(EncodingSettings.BITRATE_MIN, EncodingSettings.BITRATE_MAX),
                 application = prefs[Keys.OPUS_APPLICATION].toEnum(defaults.encoding.application),
             ),
             visualizer = prefs[Keys.VISUALIZER].toEnum(defaults.visualizer),
             input = prefs[Keys.INPUT].toEnum(defaults.input),
-            namingTemplate = prefs[Keys.NAMING_TEMPLATE] ?: defaults.namingTemplate,
-            mode = prefs[Keys.MODE].toEnum(defaults.mode),
+            namingTemplate = (prefs[Keys.NAMING_TEMPLATE] ?: defaults.namingTemplate)
+                .takeIf { NamingTemplate.issue(it) == null }
+                ?: defaults.namingTemplate,
         )
     }
 
@@ -123,6 +125,5 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val VISUALIZER = stringPreferencesKey("ui_visualizer")
         val INPUT = stringPreferencesKey("input_source")
         val NAMING_TEMPLATE = stringPreferencesKey("ui_naming_template")
-        val MODE = stringPreferencesKey("privilege_mode")
     }
 }

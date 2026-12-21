@@ -35,6 +35,11 @@ constexpr std::uint8_t kFlagEos = 0x04;
 /// Flush a page at about 4 KB.
 constexpr std::size_t kTargetPageBytes = 4096;
 
+void putLe16(std::uint8_t* dst, std::uint16_t value) {
+    dst[0] = static_cast<std::uint8_t>(value & 0xFF);
+    dst[1] = static_cast<std::uint8_t>((value >> 8) & 0xFF);
+}
+
 void putLe32(std::uint8_t* dst, std::uint32_t value) {
     dst[0] = static_cast<std::uint8_t>(value & 0xFF);
     dst[1] = static_cast<std::uint8_t>((value >> 8) & 0xFF);
@@ -87,9 +92,10 @@ bool OggOpusWriter::open(const std::string& path, int channels, std::uint32_t sa
     std::memcpy(head, kOpusHeadMagic, 8);
     head[8] = 1; // version
     head[9] = static_cast<std::uint8_t>(channels);
-    putLe32(&head[10], static_cast<std::uint32_t>(preSkip < 0 ? 0 : preSkip));
-    putLe32(&head[14], sampleRate);
-    head[18] = 0; // output gain, Q7.8 dB
+    putLe16(&head[10], static_cast<std::uint16_t>(preSkip < 0 ? 0 : preSkip));
+    putLe32(&head[12], sampleRate);
+    putLe16(&head[16], 0); // output gain, Q7.8 dB
+    head[18] = 0;          // mapping family
 
     const std::uint8_t headLacing[1] = {sizeof(head)};
     if (!writePage(kFlagBos, 0, headLacing, 1, head, sizeof(head))) {

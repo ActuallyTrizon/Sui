@@ -2,11 +2,7 @@
 <!-- Paths shared through ${applicationId}.files. Only the recordings folder is
      exposed, so a share intent cannot reach preferences or the database. -->
 <paths>
-    <external-files-path
-        name="recordings"
-        path="Music/Sui/" />
-    <!-- Fallback used only when external storage is unavailable. -->
     <files-path
-        name="recordings_internal"
+        name="recordings"
         path="Sui/" />
 </paths>

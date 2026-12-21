@@ -178,7 +178,10 @@ fun LibraryScreen(
                             onOpen = {
                                 if (isCurrent) viewModel.togglePlayback() else viewModel.open(entry)
                             },
-                            onShare = { runCatching { context.startActivity(viewModel.shareIntent(entry)) } },
+                            onShare = {
+                                runCatching { context.startActivity(viewModel.shareIntent(entry)) }
+                                    .onFailure { viewModel.shareFailed() }
+                            },
                             onExport = { uri -> viewModel.exportTo(entry, uri) },
                             onReRender = { viewModel.reRender(entry) },
                             onDelete = { viewModel.delete(entry) },
@@ -210,7 +213,10 @@ fun LibraryScreen(
             onRemoveBookmark = viewModel::removeBookmark,
             onRename = viewModel::rename,
             onDelete = viewModel::delete,
-            onShare = { entry -> runCatching { context.startActivity(viewModel.shareIntent(entry)) } },
+            onShare = { entry ->
+                runCatching { context.startActivity(viewModel.shareIntent(entry)) }
+                    .onFailure { viewModel.shareFailed() }
+            },
             onReRender = viewModel::reRender,
         )
     }
@@ -438,4 +444,5 @@ private fun messageFor(notice: LibraryNotice): String = when (notice) {
         stringResource(R.string.library_notice_rename_failed, notice.reason.orEmpty())
     LibraryNotice.Exported -> stringResource(R.string.library_notice_exported)
     LibraryNotice.ExportFailed -> stringResource(R.string.library_notice_export_failed)
+    LibraryNotice.ShareFailed -> stringResource(R.string.library_notice_share_failed)
 }

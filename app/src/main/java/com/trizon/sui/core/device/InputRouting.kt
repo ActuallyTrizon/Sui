@@ -32,23 +32,19 @@ object InputRouting {
             InputSource.MicTop -> builtInMic(inputs, preferTop = true)?.id ?: 0
             InputSource.Bluetooth -> bluetooth(inputs)?.id ?: 0
             InputSource.WiredHeadset -> wired(inputs)?.id ?: 0
-            // Loopback is a playback-capture source, not an input endpoint; the
-            // Oboe capture path cannot open it. Report the default instead of
-            // silently recording from the wrong device.
-            InputSource.SystemAudio -> 0
         }
     }
 
     /** True when [source] has an endpoint on this device right now. */
     fun isAvailable(context: Context, source: InputSource): Boolean {
-        if (source == InputSource.SystemAudio) return false
+        // The bottom mic resolves to the platform default, which always exists.
+        if (source == InputSource.MicBottom) return true
         val inputs = inputs(context)
         return when (source) {
-            InputSource.MicBottom -> builtInMic(inputs, preferTop = false) != null
+            InputSource.MicBottom -> true
             InputSource.MicTop -> builtInMic(inputs, preferTop = true) != null
             InputSource.Bluetooth -> bluetooth(inputs) != null
             InputSource.WiredHeadset -> wired(inputs) != null
-            InputSource.SystemAudio -> false
         }
     }
 

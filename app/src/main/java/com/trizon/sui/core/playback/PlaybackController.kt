@@ -33,8 +33,8 @@ data class PlaybackState(
 }
 
 /**
- * Plays one recording through the native engine. Native calls run on IO;
- * state and the position ticker stay on the main thread.
+ * Plays one recording through the native engine. Every native call runs on
+ * the single playback dispatcher; state and the position ticker stay on main.
  */
 class PlaybackController(private val engine: NativeEngine = NativeEngine) {
 
@@ -69,7 +69,10 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
                 return@launch
             }
 
-            val applied = engine.playbackSetSpeed(_state.value.speed)
+            val applied = withContext(playbackDispatcher) {
+                engine.playbackSetSpeed(_state.value.speed)
+            }
+            if (_state.value.entry?.path != entry.path) return@launch
             _state.update { it.copy(isBuffering = false, speed = applied) }
         }
     }
@@ -81,16 +84,22 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
 
     fun play() {
         if (_state.value.isBuffering) return
-        if (!engine.playbackSetPlaying(true)) return
-        _state.update { it.copy(isPlaying = true, error = null) }
-        startTicker()
+        val path = _state.value.entry?.path ?: return
+        scope.launch {
+            val ok = withContext(playbackDispatcher) { engine.playbackSetPlaying(true) }
+            if (!ok || _state.value.entry?.path != path) return@launch
+            _state.update { it.copy(isPlaying = true, error = null) }
+            startTicker()
+        }
     }
 
     fun pause() {
         if (_state.value.isBuffering) return
-        engine.playbackSetPlaying(false)
-        _state.update { it.copy(isPlaying = false) }
         stopTicker()
+        _state.update { it.copy(isPlaying = false) }
+        scope.launch {
+            withContext(playbackDispatcher) { engine.playbackSetPlaying(false) }
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -101,8 +110,10 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
         } else {
             positionMs.coerceAtLeast(0L)
         }
-        engine.playbackSeekTo(clamped)
         _state.update { it.copy(positionMs = clamped) }
+        scope.launch {
+            withContext(playbackDispatcher) { engine.playbackSeekTo(clamped) }
+        }
     }
 
     fun setSpeed(speed: Float) {
@@ -110,8 +121,10 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
             _state.update { it.copy(speed = speed.coerceIn(0.5f, 2.0f)) }
             return
         }
-        val applied = engine.playbackSetSpeed(speed)
-        _state.update { it.copy(speed = applied) }
+        scope.launch {
+            val applied = withContext(playbackDispatcher) { engine.playbackSetSpeed(speed) }
+            _state.update { it.copy(speed = applied) }
+        }
     }
 
     /// Sets the A-B loop region. Null clears it; a start without an end waits for B.
@@ -119,41 +132,70 @@ class PlaybackController(private val engine: NativeEngine = NativeEngine) {
         if (_state.value.isBuffering) return
         val start = startMs?.coerceAtLeast(0L)
         val end = if (start == null || endMs == null || endMs <= start) null else endMs
-        _state.update { it.copy(loopStartMs = start, loopEndMs = end) }
-
-        if (start != null && end != null) {
-            engine.playbackSetLoop(start, end)
-        } else {
-            engine.playbackSetLoop(-1L, -1L)
+        _state.update {
+            it.copy(
+                loopStartMs = start,
+                loopEndMs = end,
+                positionMs = if (start != null) start else it.positionMs,
+            )
         }
-        if (start != null) seekTo(start)
+        val duration = _state.value.durationMs
+        val seekTarget = if (start != null && duration > 0L) start.coerceIn(0L, duration) else start
+        scope.launch {
+            withContext(playbackDispatcher) {
+                if (start != null && end != null) {
+                    engine.playbackSetLoop(start, end)
+                } else {
+                    engine.playbackSetLoop(-1L, -1L)
+                }
+                if (seekTarget != null) engine.playbackSeekTo(seekTarget)
+            }
+        }
     }
 
     fun release() {
         stopTicker()
+        _state.value = PlaybackState()
         scope.launch {
             withContext(playbackDispatcher) { engine.playbackClose() }
         }
+    }
+
+    /// Closes the native player and waits until it releases the file.
+    suspend fun releaseAndWait() {
+        stopTicker()
         _state.value = PlaybackState()
+        withContext(playbackDispatcher) { engine.playbackClose() }
     }
 
     private fun startTicker() {
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
-                val snapshot = engine.playbackState()
+                val snapshot = withContext(playbackDispatcher) { engine.playbackState() }
                 if (snapshot == null) {
                     _state.update { it.copy(isPlaying = false) }
                     break
                 }
                 val playing = snapshot[2] == 1L
                 val ended = snapshot[3] == 1L
+                val nativeError = if (!playing && !ended) {
+                    withContext(playbackDispatcher) { engine.playbackError() }
+                } else {
+                    ""
+                }
                 _state.update { current ->
                     current.copy(
                         positionMs = snapshot[0],
                         durationMs = if (snapshot[1] > 0) snapshot[1] else current.durationMs,
                         isPlaying = playing,
-                        error = if (ended) null else current.error,
+                        error = if (ended) {
+                            null
+                        } else if (nativeError.isNotEmpty()) {
+                            nativeError
+                        } else {
+                            current.error
+                        },
                     )
                 }
                 if (!playing) break

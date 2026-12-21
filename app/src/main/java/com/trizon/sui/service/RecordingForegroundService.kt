@@ -60,6 +60,7 @@ class RecordingForegroundService : Service() {
 
     private var startJob: Job? = null
     private var tickerJob: Job? = null
+    private var finalizing: Boolean = false
 
     private var filePath: String? = null
     private var format: OutputFormat = OutputFormat.Opus
@@ -100,11 +101,46 @@ class RecordingForegroundService : Service() {
         tickerJob?.cancel()
         startJob?.cancel()
         releaseWakeLock()
-        // Last-resort teardown: if the service is killed while a file is open, at
-        // least finalise the container rather than leaking a truncated stream.
-        if (filePath != null) {
-            NativeEngine.stopRecording()
+        if (finalizing) {
+            // Let the stop coroutine publish its result before the scope dies.
+            super.onDestroy()
+            return
+        }
+        val path = filePath
+        if (path != null) {
             filePath = null
+            val duration = elapsedMillis()
+            val savedFormat = format
+            val tags = controller.sessionTags()
+            paused = false
+            pausedAtMillis = 0L
+            pausedTotalMillis = 0L
+            startedAtMillis = 0L
+            inputDeviceId = 0
+            // Last-resort teardown: finalise and index the take before the
+            // service goes away, so the library and UI do not keep a stale row.
+            val ok = runCatching {
+                NativeEngine.stopRecording()
+                val peaks = NativeEngine.recordingPeaks().toList()
+                container.recordingRepository.setActiveRecording(null)
+                val file = java.io.File(path)
+                if (file.exists()) {
+                    container.recordingRepository.save(path, duration, tags, peaks)
+                    controller.setSessionTags(emptyList())
+                    controller.publish(RecordingState.Saved(path, duration, savedFormat))
+                } else {
+                    controller.setSessionTags(emptyList())
+                    controller.publish(RecordingState.Failed(getString(R.string.recording_error_save)))
+                }
+            }.isSuccess
+            if (!ok) {
+                container.recordingRepository.setActiveRecording(null)
+                controller.setSessionTags(emptyList())
+                controller.publish(RecordingState.Failed(getString(R.string.recording_error_save)))
+            }
+        } else if (controller.state.value is RecordingState.Starting) {
+            container.recordingRepository.setActiveRecording(null)
+            controller.publish(RecordingState.Idle)
         }
         scope.cancel()
         super.onDestroy()
@@ -125,6 +161,7 @@ class RecordingForegroundService : Service() {
                     val settings = container.settingsRepository.settings.first()
                     val file = RecordingStorage.newRecording(this@RecordingForegroundService, settings)
                     destination = file
+                    container.recordingRepository.setActiveRecording(file.absolutePath)
                     val format = settings.encoding.format
                     val bitrateKbps = settings.encoding.bitrateKbps
 
@@ -158,13 +195,17 @@ class RecordingForegroundService : Service() {
                     }
                 }
             } catch (cancelled: CancellationException) {
-                withContext(NonCancellable) { NativeEngine.stopRecording() }
-                destination?.delete()
+                withContext(NonCancellable + Dispatchers.IO) {
+                    NativeEngine.stopRecording()
+                    destination?.delete()
+                }
+                container.recordingRepository.setActiveRecording(null)
                 throw cancelled
             }
 
             if (prepared == null) {
-                destination?.delete()
+                withContext(NonCancellable + Dispatchers.IO) { destination?.delete() }
+                container.recordingRepository.setActiveRecording(null)
                 controller.publish(RecordingState.Failed(getString(R.string.recording_error_start)))
                 stopForegroundCompat()
                 stopSelf()
@@ -172,8 +213,11 @@ class RecordingForegroundService : Service() {
             }
 
             if (!isActive) {
-                NativeEngine.stopRecording()
-                destination?.delete()
+                withContext(NonCancellable + Dispatchers.IO) {
+                    NativeEngine.stopRecording()
+                    destination?.delete()
+                }
+                container.recordingRepository.setActiveRecording(null)
                 return@launch
             }
 
@@ -218,16 +262,20 @@ class RecordingForegroundService : Service() {
 
     /// Switches a running take to the selected input device.
     private fun applyInputRouting(sourceName: String?) {
-        if (filePath == null) return
+        val path = filePath ?: return
         scope.launch {
             val source = InputSource.entries.firstOrNull { it.name == sourceName }
                 ?: container.settingsRepository.settings.first().input
+            if (filePath != path) return@launch
             val resolved = InputRouting.resolve(this@RecordingForegroundService, source)
-            if (resolved == inputDeviceId) return@launch
-            inputDeviceId = resolved
-            if (!NativeEngine.setInputDeviceId(resolved)) {
-                endSession()
-                controller.publish(RecordingState.Failed(getString(R.string.recording_error_route)))
+            if (filePath != path || resolved == inputDeviceId) return@launch
+            val applied = withContext(Dispatchers.IO) { NativeEngine.setInputDeviceId(resolved) }
+            if (filePath != path) return@launch
+            if (!applied) {
+                // Stop and clean up the partial take; endSession publishes Failed.
+                endSession(failureMessage = getString(R.string.recording_error_route))
+            } else {
+                inputDeviceId = resolved
             }
         }
     }
@@ -261,37 +309,62 @@ class RecordingForegroundService : Service() {
         updateNotification()
     }
 
-    private fun endSession() {
+    private fun endSession(failureMessage: String? = null) {
+        if (finalizing) return
         val path = filePath
         if (path == null) {
-            startJob?.cancel()
-            controller.publish(RecordingState.Idle)
+            if (failureMessage == null) {
+                startJob?.cancel()
+                controller.publish(RecordingState.Idle)
+            }
             stopForegroundCompat()
             stopSelf()
             return
         }
 
+        finalizing = true
+        filePath = null
         controller.publish(RecordingState.Stopping)
         tickerJob?.cancel()
         tickerJob = null
         releaseWakeLock()
 
         val duration = elapsedMillis()
-        NativeEngine.stopRecording()
-
-        val peaks = NativeEngine.recordingPeaks().toList()
-        container.recordingRepository.save(path, duration, controller.sessionTags(), peaks)
-        controller.setSessionTags(emptyList())
-
-        filePath = null
+        val savedFormat = format
+        val tags = controller.sessionTags()
         paused = false
-        startedAtMillis = 0L
+        pausedAtMillis = 0L
         pausedTotalMillis = 0L
+        startedAtMillis = 0L
         inputDeviceId = 0
 
-        controller.publish(RecordingState.Saved(path, duration, format))
-        stopForegroundCompat()
-        stopSelf()
+        scope.launch {
+            val failure = runCatching {
+                withContext(Dispatchers.IO) {
+                    NativeEngine.stopRecording()
+                    val peaks = NativeEngine.recordingPeaks().toList()
+                    container.recordingRepository.setActiveRecording(null)
+                    if (failureMessage == null) {
+                        container.recordingRepository.save(path, duration, tags, peaks)
+                    } else {
+                        java.io.File(path).delete()
+                    }
+                }
+            }.exceptionOrNull()
+            controller.setSessionTags(emptyList())
+            controller.publish(
+                when {
+                    failureMessage != null -> RecordingState.Failed(failureMessage)
+                    failure != null -> RecordingState.Failed(
+                        failure.message ?: getString(R.string.recording_error_save),
+                    )
+                    else -> RecordingState.Saved(path, duration, savedFormat)
+                },
+            )
+            finalizing = false
+            stopForegroundCompat()
+            stopSelf()
+        }
     }
 
     private fun startTicker() {

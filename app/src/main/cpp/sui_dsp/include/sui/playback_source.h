@@ -34,6 +34,7 @@ public:
     [[nodiscard]] int fileChannels() const noexcept { return channels_; }
     [[nodiscard]] std::int64_t durationMs() const noexcept { return durationMs_; }
     [[nodiscard]] std::int64_t positionMs() const noexcept;
+    [[nodiscard]] std::int64_t positionFrames() const noexcept;
 
     bool seekTo(std::int64_t ms);
 
@@ -49,8 +50,9 @@ private:
     OggOpusFile* opus_ = nullptr;
 
     std::FILE* file_ = nullptr;
-    long dataOffset_ = 0;
+    std::int64_t dataOffset_ = 0;
     std::int64_t dataBytes_ = 0;
+    std::int64_t bytesRemaining_ = 0;
     int bits_ = 16;
 
     int channels_ = 1;

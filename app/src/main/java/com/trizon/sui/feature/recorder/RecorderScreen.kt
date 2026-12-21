@@ -39,16 +39,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -72,10 +69,7 @@ import com.trizon.sui.core.model.DspSettings
 import com.trizon.sui.core.model.VisualizerStyle
 import com.trizon.sui.core.nativebridge.NativeEngine
 import com.trizon.sui.core.session.RecordingState
-import com.trizon.sui.core.util.openShizukuStore
 import com.trizon.sui.di.AppContainer
-import com.trizon.sui.ui.components.ModePill
-import com.trizon.sui.ui.components.PrivilegeModeDialog
 import java.io.File
 import java.util.Locale
 import kotlin.math.PI
@@ -92,10 +86,8 @@ fun RecorderScreen(
     val viewModel: RecorderViewModel = viewModel(factory = RecorderViewModel.factory(container))
     val dsp by viewModel.dsp.collectAsStateWithLifecycle()
     val visualizer by viewModel.visualizer.collectAsStateWithLifecycle()
-    val privilege by viewModel.privilege.collectAsStateWithLifecycle()
     val recording by viewModel.recording.collectAsStateWithLifecycle()
 
-    var showModeDialog by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -141,19 +133,16 @@ fun RecorderScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineLarge,
-                )
-                Text(
-                    text = stringResource(R.string.app_tagline),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            ModePill(state = privilege, onClick = { showModeDialog = true })
+        Column {
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineLarge,
+            )
+            Text(
+                text = stringResource(R.string.app_tagline),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Spacer(Modifier.height(24.dp))
@@ -168,11 +157,6 @@ fun RecorderScreen(
 
         Spacer(Modifier.height(20.dp))
         DspChipRow(dsp = dsp, viewModel = viewModel)
-
-        if (privilege.fallbackOccurred) {
-            Spacer(Modifier.height(12.dp))
-            FallbackNotice(onDismiss = viewModel::dismissFallbackNotice)
-        }
 
         Spacer(Modifier.weight(1f))
         RecordControl(
@@ -194,15 +178,6 @@ fun RecorderScreen(
         Spacer(Modifier.height(12.dp))
     }
 
-    if (showModeDialog) {
-        PrivilegeModeDialog(
-            state = privilege,
-            onRequestPermission = viewModel::requestShizukuPermission,
-            onGetShizuku = { openShizukuStore(context) },
-            onPreferShizuku = viewModel::setPreferredMode,
-            onDismiss = { showModeDialog = false },
-        )
-    }
 }
 
 /**
@@ -567,30 +542,6 @@ private fun CircleButton(
                 contentDescription = contentDescription,
                 modifier = Modifier.size(iconSize),
             )
-        }
-    }
-}
-
-@Composable
-private fun FallbackNotice(onDismiss: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.mode_fallback_notice),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.mode_dismiss))
-            }
         }
     }
 }

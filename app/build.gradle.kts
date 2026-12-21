@@ -107,6 +107,11 @@ android {
     }
 }
 
+// Export the Room schema so migrations can be checked without a device.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 // jvmTarget is not set explicitly: built-in Kotlin defaults it to
 // compileOptions.targetCompatibility (17 above).
 
@@ -131,10 +136,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
-
-    // Privilege bridge for Shizuku mode. The provider entry lives in the manifest.
-    implementation(libs.shizuku.api)
-    implementation(libs.shizuku.provider)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

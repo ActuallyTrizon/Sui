@@ -1,5 +1,15 @@
 package com.trizon.sui.feature.settings
 
+import android.Manifest
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,13 +31,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +55,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.trizon.sui.R
 import com.trizon.sui.core.device.InputRouting
@@ -57,16 +66,11 @@ import com.trizon.sui.core.model.InputSource
 import com.trizon.sui.core.model.OpusApplication
 import com.trizon.sui.core.model.OutputFormat
 import com.trizon.sui.core.model.VisualizerStyle
-import com.trizon.sui.core.mode.PrivilegeState
 import com.trizon.sui.core.util.NamingIssue
 import com.trizon.sui.core.util.NamingTemplate
 import com.trizon.sui.core.util.openRepository
-import com.trizon.sui.core.util.openShizukuStore
 import com.trizon.sui.di.AppContainer
 import com.trizon.sui.ui.components.ChoiceChips
-import com.trizon.sui.ui.components.ModePill
-import com.trizon.sui.ui.components.PreferShizukuRow
-import com.trizon.sui.ui.components.PrivilegeStatusRows
 import com.trizon.sui.ui.components.SectionCard
 import com.trizon.sui.ui.components.SettingSlider
 import com.trizon.sui.ui.components.SettingSwitch
@@ -81,8 +85,6 @@ fun SettingsScreen(
 ) {
     val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container))
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val privilege by viewModel.privilege.collectAsStateWithLifecycle()
-    val context = LocalContext.current
 
     Column(
         modifier = modifier
@@ -96,22 +98,12 @@ fun SettingsScreen(
             style = MaterialTheme.typography.headlineMedium,
         )
 
-        PrivilegeSection(
-            state = privilege,
-            onGrant = viewModel::requestShizukuPermission,
-            onGetShizuku = { openShizukuStore(context) },
-            onPreferShizuku = viewModel::setPreferredMode,
-        )
         AppearanceSection(settings = settings, viewModel = viewModel)
         VisualizerSection(settings = settings, viewModel = viewModel)
         NamingSection(settings = settings, viewModel = viewModel)
         DspSection(settings = settings, viewModel = viewModel)
         EncodingSection(settings = settings, viewModel = viewModel)
-        InputSection(
-            settings = settings,
-            viewModel = viewModel,
-            elevated = privilege.isElevated,
-        )
+        InputSection(settings = settings, viewModel = viewModel)
         AboutSection()
 
         Text(
@@ -120,45 +112,6 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 24.dp, bottom = 24.dp),
         )
-    }
-}
-
-@Composable
-private fun PrivilegeSection(
-    state: PrivilegeState,
-    onGrant: () -> Unit,
-    onGetShizuku: () -> Unit,
-    onPreferShizuku: (Boolean) -> Unit,
-) {
-    SectionCard(title = stringResource(R.string.settings_section_mode)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ModePill(state = state, onClick = {})
-            Text(
-                text = stringResource(
-                    if (state.isElevated) R.string.mode_dialog_shizuku_title
-                    else R.string.mode_dialog_base_title,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        PrivilegeStatusRows(state = state)
-        PreferShizukuRow(state = state, onChange = onPreferShizuku)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!state.shizuku.permissionGranted) {
-                Button(onClick = onGrant, enabled = state.shizuku.binderAlive) {
-                    Text(stringResource(R.string.mode_grant))
-                }
-            }
-            if (!state.shizuku.installed) {
-                TextButton(onClick = onGetShizuku) {
-                    Text(stringResource(R.string.mode_get_shizuku))
-                }
-            }
-        }
     }
 }
 
@@ -389,39 +342,57 @@ private fun EncodingSection(settings: AppSettings, viewModel: SettingsViewModel)
 private fun InputSection(
     settings: AppSettings,
     viewModel: SettingsViewModel,
-    elevated: Boolean,
 ) {
     val context = LocalContext.current
-    val available = remember(settings.input) { InputRouting.isAvailable(context, settings.input) }
-    SectionCard(title = stringResource(R.string.settings_section_input)) {
-        val options = buildList {
-            add(InputSource.MicBottom to stringResource(R.string.input_mic_bottom))
-            add(InputSource.MicTop to stringResource(R.string.input_mic_top))
-            add(InputSource.Bluetooth to stringResource(R.string.input_bluetooth))
-            add(InputSource.WiredHeadset to stringResource(R.string.input_wired))
-            if (elevated) {
-                add(InputSource.SystemAudio to stringResource(R.string.input_system_audio))
+    val currentSource by rememberUpdatedState(settings.input)
+    var available by remember { mutableStateOf(InputRouting.isAvailable(context, settings.input)) }
+    LaunchedEffect(settings.input) {
+        available = InputRouting.isAvailable(context, settings.input)
+    }
+    val bluetoothPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) viewModel.setInputSource(InputSource.Bluetooth)
+    }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(AudioManager::class.java)
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                available = InputRouting.isAvailable(context, currentSource)
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                available = InputRouting.isAvailable(context, currentSource)
             }
         }
+        manager?.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        onDispose { manager?.unregisterAudioDeviceCallback(callback) }
+    }
+    SectionCard(title = stringResource(R.string.settings_section_input)) {
+        val options = listOf(
+            InputSource.MicBottom to stringResource(R.string.input_mic_bottom),
+            InputSource.MicTop to stringResource(R.string.input_mic_top),
+            InputSource.Bluetooth to stringResource(R.string.input_bluetooth),
+            InputSource.WiredHeadset to stringResource(R.string.input_wired),
+        )
         ChoiceChips(
             options = options,
             selected = settings.input,
-            onSelected = viewModel::setInputSource,
+            onSelected = { source ->
+                val needsBluetooth = source == InputSource.Bluetooth &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.BLUETOOTH_CONNECT,
+                    ) != PackageManager.PERMISSION_GRANTED
+                if (needsBluetooth) {
+                    bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                } else {
+                    viewModel.setInputSource(source)
+                }
+            },
         )
-        if (!elevated) {
-            Text(
-                text = stringResource(R.string.input_system_audio_locked),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
-        }
-        if (settings.input == InputSource.SystemAudio) {
-            Text(
-                text = stringResource(R.string.input_system_audio_unavailable),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
-        } else if (!available) {
+        if (!available) {
             Text(
                 text = stringResource(R.string.input_device_missing),
                 style = MaterialTheme.typography.bodySmall,

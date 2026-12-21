@@ -1,5 +1,6 @@
 #include <jni.h>
 
+#include <algorithm>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -128,7 +129,7 @@ jboolean nativeStartRecording(JNIEnv* env, jclass /*clazz*/, jstring path, jint 
     if (format < 0 || format > 2) return JNI_FALSE;
 
     rt.config.format = static_cast<sui::OutputFormat>(format);
-    rt.config.bitrateBps = bitrateKbps * 1000;
+    rt.config.bitrateBps = std::clamp<int>(bitrateKbps, 6, 510) * 1000;
     rt.config.voipApplication = voip == JNI_TRUE;
 
     const sui::DspTuning tuning = tuningFromJava(vadThreshold, aecTailMs, agcTargetDb,
@@ -154,6 +155,7 @@ jboolean nativeStopRecording(JNIEnv* /*env*/, jclass /*clazz*/) {
 }
 
 jboolean nativePauseRecording(JNIEnv* /*env*/, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     Runtime& rt = runtime();
     if (!rt.pipeline.isActive()) return JNI_FALSE;
     rt.pipeline.pause();
@@ -161,6 +163,7 @@ jboolean nativePauseRecording(JNIEnv* /*env*/, jclass /*clazz*/) {
 }
 
 jboolean nativeResumeRecording(JNIEnv* /*env*/, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     Runtime& rt = runtime();
     if (!rt.pipeline.isActive()) return JNI_FALSE;
     rt.pipeline.resume();
@@ -176,6 +179,7 @@ jboolean nativeIsPaused(JNIEnv* /*env*/, jclass /*clazz*/) {
 }
 
 jboolean nativeSetMonitorEnabled(JNIEnv* /*env*/, jclass /*clazz*/, jboolean enabled) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     runtime().pipeline.setMonitorEnabled(enabled == JNI_TRUE);
     return JNI_TRUE;
 }
@@ -184,6 +188,7 @@ jfloatArray nativeSetDspConfig(JNIEnv* env, jclass /*clazz*/, jboolean voiceIsol
                                jboolean echoCancellation, jboolean autoGain,
                                jboolean rawBypass, jfloat vadThreshold, jint aecTailMs,
                                jfloat agcTargetDb, jfloat noiseSuppression) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     const sui::DspTuning tuning = sui::sanitize(tuningFromJava(
         vadThreshold, aecTailMs, agcTargetDb, noiseSuppression, voiceIsolation,
         echoCancellation, autoGain, rawBypass));
@@ -197,6 +202,7 @@ jboolean nativeSetInputDeviceId(JNIEnv* /*env*/, jclass /*clazz*/, jint deviceId
 }
 
 jfloatArray nativeGetRecordingPeaks(JNIEnv* env, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     const std::vector<float> peaks = runtime().pipeline.peaks();
     const jint count = static_cast<jint>(peaks.size());
     jfloatArray result = env->NewFloatArray(count);
@@ -239,6 +245,7 @@ jboolean nativePlaybackClose(JNIEnv* /*env*/, jclass /*clazz*/) {
 }
 
 jboolean nativePlaybackSetPlaying(JNIEnv* /*env*/, jclass /*clazz*/, jboolean playing) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     Runtime& rt = runtime();
     if (!rt.player.isOpen()) return JNI_FALSE;
     if (playing == JNI_TRUE) {
@@ -250,19 +257,23 @@ jboolean nativePlaybackSetPlaying(JNIEnv* /*env*/, jclass /*clazz*/, jboolean pl
 }
 
 jboolean nativePlaybackSeekTo(JNIEnv* /*env*/, jclass /*clazz*/, jlong positionMs) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     return runtime().player.seekTo(positionMs) ? JNI_TRUE : JNI_FALSE;
 }
 
 void nativePlaybackSetLoop(JNIEnv* /*env*/, jclass /*clazz*/, jlong startMs, jlong endMs) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     runtime().player.setLoop(startMs, endMs);
 }
 
 jfloat nativePlaybackSetSpeed(JNIEnv* /*env*/, jclass /*clazz*/, jfloat speed) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     return runtime().player.setSpeed(speed);
 }
 
 /// {positionMs, durationMs, playing, ended, bufferedMs}
 jlongArray nativePlaybackState(JNIEnv* env, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     const sui::PlaybackEngine& player = runtime().player;
     const jlong values[5] = {
         static_cast<jlong>(player.positionMs()),
@@ -279,10 +290,12 @@ jlongArray nativePlaybackState(JNIEnv* env, jclass /*clazz*/) {
 }
 
 jfloat nativePlaybackAmplitude(JNIEnv* /*env*/, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     return runtime().player.amplitude();
 }
 
 jstring nativePlaybackError(JNIEnv* env, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     return toJavaString(env, runtime().player.lastError());
 }
 
@@ -315,6 +328,7 @@ jlongArray nativeGetStats(JNIEnv* env, jclass /*clazz*/) {
 }
 
 jstring nativeGetAudioDiagnostics(JNIEnv* env, jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(g_controlMutex);
     Runtime& rt = runtime();
     std::string info = std::to_string(sui::kSampleRate) + " Hz DSP";
     if (rt.io.isRunning()) {
@@ -386,7 +400,8 @@ jstring nativeRenderRecording(JNIEnv* env, jclass /*clazz*/, jstring input, jstr
 
     std::string error;
     const bool rendered = sui::render(source, destination, static_cast<sui::OutputFormat>(format),
-                                      bitrateKbps * 1000, voip == JNI_TRUE, tuning, &error);
+                                      std::clamp<int>(bitrateKbps, 6, 510) * 1000,
+                                      voip == JNI_TRUE, tuning, &error);
     return toJavaString(env, rendered ? std::string() : error);
 }
 

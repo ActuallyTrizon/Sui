@@ -1,10 +1,17 @@
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
+
 #include "sui/media_io.h"
+
+#include <sys/types.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include <opus.h>
@@ -19,7 +26,9 @@ namespace {
 constexpr std::uint16_t kMaxOpusPacket = 1276;
 // Max Opus packet is 120 ms; two channels for stereo files.
 constexpr int kOpusMaxFrameSamples = 5760;
-constexpr std::size_t kProbeTailBytes = 64 * 1024;
+constexpr std::size_t kProbeTailBytes = 128 * 1024;
+constexpr std::size_t kMaxOggPacketBytes = 1024 * 1024;
+constexpr std::int64_t kMaxTrackFrames = 48000LL * 60 * 60 * 24 * 365 * 10;
 
 std::uint16_t le16(const std::uint8_t* p) {
     return static_cast<std::uint16_t>(p[0] | (p[1] << 8));
@@ -33,6 +42,33 @@ std::uint32_t le32(const std::uint8_t* p) {
 std::uint64_t le64(const std::uint8_t* p) {
     return static_cast<std::uint64_t>(le32(p)) |
            (static_cast<std::uint64_t>(le32(p + 4)) << 32);
+}
+
+std::int64_t framesToMs(std::int64_t frames) noexcept {
+    if (frames <= 0) return 0;
+    return (frames / kSampleRate) * 1000 + (frames % kSampleRate) * 1000 / kSampleRate;
+}
+
+constexpr std::array<std::uint32_t, 256> makeCrcTable() {
+    std::array<std::uint32_t, 256> table{};
+    for (std::uint32_t i = 0; i < 256; ++i) {
+        std::uint32_t r = i << 24;
+        for (int bit = 0; bit < 8; ++bit) {
+            r = (r & 0x80000000u) ? ((r << 1) ^ 0x04C11DB7u) : (r << 1);
+        }
+        table[i] = r;
+    }
+    return table;
+}
+
+constexpr std::array<std::uint32_t, 256> kOggCrcTable = makeCrcTable();
+
+std::uint32_t oggCrc(const std::uint8_t* data, std::size_t size) {
+    std::uint32_t crc = 0;
+    for (std::size_t i = 0; i < size; ++i) {
+        crc = (crc << 8) ^ kOggCrcTable[((crc >> 24) ^ data[i]) & 0xFF];
+    }
+    return crc;
 }
 
 class File {
@@ -62,11 +98,11 @@ public:
 
     [[nodiscard]] std::int64_t size() const {
         if (file_ == nullptr) return 0;
-        const long here = std::ftell(file_);
+        const off_t here = ftello(file_);
         if (here < 0) return 0;
-        if (std::fseek(file_, 0, SEEK_END) != 0) return 0;
-        const long end = std::ftell(file_);
-        std::fseek(file_, here, SEEK_SET);
+        if (fseeko(file_, 0, SEEK_END) != 0) return 0;
+        const off_t end = ftello(file_);
+        fseeko(file_, here, SEEK_SET);
         return end < 0 ? 0 : static_cast<std::int64_t>(end);
     }
 
@@ -78,7 +114,7 @@ struct WavFormat {
     int sampleRate = 0;
     int channels = 0;
     int bits = 0;
-    long dataOffset = 0;
+    std::int64_t dataOffset = 0;
     std::uint32_t dataSize = 0;
 
     [[nodiscard]] std::uint32_t blockAlign() const {
@@ -87,22 +123,30 @@ struct WavFormat {
 };
 
 bool readWavFormat(FILE* file, WavFormat* out) {
+    if (fseeko(file, 0, SEEK_END) != 0) return false;
+    const off_t endOff = ftello(file);
+    if (endOff < 12) return false;
+    const std::int64_t fileSize = static_cast<std::int64_t>(endOff);
+    if (fseeko(file, 0, SEEK_SET) != 0) return false;
+
     std::uint8_t riff[12];
-    if (std::fseek(file, 0, SEEK_SET) != 0) return false;
     if (std::fread(riff, 1, sizeof(riff), file) != sizeof(riff)) return false;
     if (std::memcmp(riff, "RIFF", 4) != 0 || std::memcmp(riff + 8, "WAVE", 4) != 0) return false;
 
     bool haveFormat = false;
-    for (;;) {
+    std::int64_t pos = 12;
+    while (pos + 8 <= fileSize) {
+        if (fseeko(file, static_cast<off_t>(pos), SEEK_SET) != 0) return false;
         std::uint8_t chunk[8];
         if (std::fread(chunk, 1, sizeof(chunk), file) != sizeof(chunk)) return false;
         const std::uint32_t size = le32(chunk + 4);
-        const long body = std::ftell(file);
-        if (body < 0) return false;
+        const std::int64_t body = pos + 8;
+        if (body < pos || body > fileSize) return false;
 
         if (std::memcmp(chunk, "fmt ", 4) == 0) {
             std::uint8_t fmt[16];
-            if (size < sizeof(fmt) || std::fread(fmt, 1, sizeof(fmt), file) != sizeof(fmt)) {
+            if (size < sizeof(fmt) || body + static_cast<std::int64_t>(sizeof(fmt)) > fileSize ||
+                std::fread(fmt, 1, sizeof(fmt), file) != sizeof(fmt)) {
                 return false;
             }
             const std::uint16_t audioFormat = le16(fmt);
@@ -120,13 +164,18 @@ bool readWavFormat(FILE* file, WavFormat* out) {
         } else if (std::memcmp(chunk, "data", 4) == 0) {
             if (!haveFormat) return false;
             out->dataOffset = body;
-            out->dataSize = size;
+            const std::int64_t available = std::max<std::int64_t>(0, fileSize - body);
+            out->dataSize = static_cast<std::uint32_t>(
+                std::min<std::int64_t>(static_cast<std::int64_t>(size), available));
             return true;
         }
 
-        const long next = body + static_cast<long>(size) + static_cast<long>(size & 1u);
-        if (std::fseek(file, next, SEEK_SET) != 0) return false;
+        const std::int64_t next =
+            body + static_cast<std::int64_t>(size) + static_cast<std::int64_t>(size & 1u);
+        if (next <= pos || next > fileSize) return false;
+        pos = next;
     }
+    return false;
 }
 
 /// Reads 16/24-bit PCM as mono 48 kHz int16.
@@ -136,9 +185,10 @@ public:
         if (!file_.open(path)) return false;
         if (!readWavFormat(file_.get(), &format_)) return false;
         if (format_.sampleRate != kSampleRate) return false;
-        if (std::fseek(file_.get(), format_.dataOffset, SEEK_SET) != 0) return false;
+        if (fseeko(file_.get(), static_cast<off_t>(format_.dataOffset), SEEK_SET) != 0) return false;
 
         totalFrames_ = static_cast<std::int64_t>(format_.dataSize / format_.blockAlign());
+        if (totalFrames_ > kMaxTrackFrames) return false;
         remaining_ = totalFrames_;
         return true;
     }
@@ -193,60 +243,125 @@ struct OpusStreamInfo {
     std::int64_t totalFrames = 0; // granule position minus pre-skip
 };
 
-/// Last granule position, read from the tail.
-std::int64_t lastGranulePosition(FILE* file) {
-    const std::int64_t size = [&] {
-        const long here = std::ftell(file);
-        if (here < 0) return static_cast<std::int64_t>(0);
-        std::fseek(file, 0, SEEK_END);
-        const long end = std::ftell(file);
-        std::fseek(file, here, SEEK_SET);
-        return end < 0 ? static_cast<std::int64_t>(0) : static_cast<std::int64_t>(end);
-    }();
-    if (size < 27) return -1;
+struct OggPage {
+    std::uint8_t headerType = 0;
+    std::uint64_t granule = 0;
+    std::uint32_t serial = 0;
+    std::uint32_t sequence = 0;
+    std::vector<std::uint8_t> lacing;
+    std::vector<std::uint8_t> payload;
+};
+
+bool readOggPage(FILE* file, std::int64_t fileSize, OggPage* out) {
+    const off_t here = ftello(file);
+    if (here < 0 || static_cast<std::int64_t>(here) + 27 > fileSize) return false;
+
+    std::uint8_t header[27];
+    if (std::fread(header, 1, sizeof(header), file) != sizeof(header)) return false;
+    if (std::memcmp(header, "OggS", 4) != 0 || header[4] != 0 || (header[5] & ~0x07u) != 0) {
+        return false;
+    }
+    const std::uint8_t segments = header[26];
+    if (static_cast<std::int64_t>(here) + 27 + segments > fileSize) return false;
+
+    std::array<std::uint8_t, 255> lacing{};
+    if (segments > 0 && std::fread(lacing.data(), 1, segments, file) != segments) return false;
+
+    std::size_t payloadSize = 0;
+    for (std::uint8_t i = 0; i < segments; ++i) payloadSize += lacing[i];
+    if (payloadSize > 255u * 255u ||
+        static_cast<std::int64_t>(here) + 27 + segments + static_cast<std::int64_t>(payloadSize) >
+            fileSize) {
+        return false;
+    }
+
+    std::vector<std::uint8_t> page(27 + segments + payloadSize);
+    std::memcpy(page.data(), header, 27);
+    if (segments > 0) std::memcpy(page.data() + 27, lacing.data(), segments);
+    if (payloadSize > 0 &&
+        std::fread(page.data() + 27 + segments, 1, payloadSize, file) != payloadSize) {
+        return false;
+    }
+
+    const std::uint32_t storedCrc = le32(header + 22);
+    page[22] = 0;
+    page[23] = 0;
+    page[24] = 0;
+    page[25] = 0;
+    if (oggCrc(page.data(), page.size()) != storedCrc) return false;
+
+    out->headerType = header[5];
+    out->granule = le64(header + 6);
+    out->serial = le32(header + 14);
+    out->sequence = le32(header + 18);
+    out->lacing.assign(lacing.begin(), lacing.begin() + segments);
+    out->payload.assign(page.begin() + 27 + segments, page.end());
+    return true;
+}
+
+bool lastGranulePosition(FILE* file, std::uint64_t* out) {
+    const off_t here = ftello(file);
+    if (here < 0) return false;
+    if (fseeko(file, 0, SEEK_END) != 0) return false;
+    const off_t endOff = ftello(file);
+    if (endOff < 27) return false;
+    const std::int64_t size = static_cast<std::int64_t>(endOff);
 
     const std::int64_t start = size > static_cast<std::int64_t>(kProbeTailBytes)
                                    ? size - static_cast<std::int64_t>(kProbeTailBytes)
                                    : 0;
     std::vector<std::uint8_t> tail(static_cast<std::size_t>(size - start));
-    if (std::fseek(file, static_cast<long>(start), SEEK_SET) != 0) return -1;
-    if (std::fread(tail.data(), 1, tail.size(), file) != tail.size()) return -1;
+    if (fseeko(file, static_cast<off_t>(start), SEEK_SET) != 0) return false;
+    if (std::fread(tail.data(), 1, tail.size(), file) != tail.size()) return false;
+    fseeko(file, here, SEEK_SET);
 
     for (std::int64_t i = static_cast<std::int64_t>(tail.size()) - 27; i >= 0; --i) {
-        if (std::memcmp(tail.data() + i, "OggS", 4) == 0) {
-            return static_cast<std::int64_t>(le64(tail.data() + i + 6));
+        const std::uint8_t* p = tail.data() + i;
+        if (std::memcmp(p, "OggS", 4) != 0) continue;
+        if (p[4] != 0 || (p[5] & ~0x07u) != 0) continue;
+        const std::uint8_t segments = p[26];
+        if (i + 27 + segments > static_cast<std::int64_t>(tail.size())) continue;
+        std::size_t payloadSize = 0;
+        for (std::uint8_t s = 0; s < segments; ++s) payloadSize += p[27 + s];
+        const std::int64_t pageSize = 27 + segments + static_cast<std::int64_t>(payloadSize);
+        if (payloadSize > 255u * 255u || i + pageSize > static_cast<std::int64_t>(tail.size())) {
+            continue;
         }
+        const std::uint32_t storedCrc = le32(p + 22);
+        std::uint32_t crc = 0;
+        for (std::int64_t j = 0; j < pageSize; ++j) {
+            const std::uint8_t byte = (j >= 22 && j < 26) ? 0 : p[j];
+            crc = (crc << 8) ^ kOggCrcTable[((crc >> 24) ^ byte) & 0xFF];
+        }
+        if (crc != storedCrc) continue;
+        *out = le64(p + 6);
+        return true;
     }
-    return -1;
+    return false;
 }
 
 bool readOpusHead(FILE* file, OpusStreamInfo* out) {
-    if (std::fseek(file, 0, SEEK_SET) != 0) return false;
+    if (fseeko(file, 0, SEEK_END) != 0) return false;
+    const off_t endOff = ftello(file);
+    if (endOff < 27) return false;
+    const std::int64_t fileSize = static_cast<std::int64_t>(endOff);
+    if (fseeko(file, 0, SEEK_SET) != 0) return false;
 
-    std::uint8_t header[27];
-    if (std::fread(header, 1, sizeof(header), file) != sizeof(header)) return false;
-    if (std::memcmp(header, "OggS", 4) != 0) return false;
-
-    const std::uint8_t segments = header[26];
-    std::array<std::uint8_t, 255> lacing{};
-    if (std::fread(lacing.data(), 1, segments, file) != segments) return false;
-
-    std::vector<std::uint8_t> packet;
-    std::size_t index = 0;
-    while (index < segments) {
-        const std::uint8_t length = lacing[index++];
-        const std::size_t at = packet.size();
-        packet.resize(at + length);
-        if (length > 0 && std::fread(packet.data() + at, 1, length, file) != length) return false;
-        if (length < 255) break;
+    OggPage page;
+    if (!readOggPage(file, fileSize, &page)) return false;
+    if (page.payload.size() < 19 || std::memcmp(page.payload.data(), "OpusHead", 8) != 0) {
+        return false;
     }
-
-    if (packet.size() < 19 || std::memcmp(packet.data(), "OpusHead", 8) != 0) return false;
-    const int version = packet[8];
+    const std::int64_t available = static_cast<std::int64_t>(page.payload.size());
+    const int version = page.payload[8];
     if (version > 15) return false; // 0..15 per RFC 7845
-    out->channels = packet[9];
-    out->preSkip = le16(packet.data() + 10);
+    out->channels = page.payload[9];
+    out->preSkip = le16(page.payload.data() + 10);
     if (out->channels < 1 || out->channels > 2) return false;
+    const int mappingFamily = page.payload[18];
+    if (mappingFamily != 0) {
+        if (available < 21 + out->channels) return false;
+    }
     return true;
 }
 
@@ -254,9 +369,15 @@ bool readOpusInfo(const std::string& path, OpusStreamInfo* out) {
     File file(path);
     if (!file.isOpen()) return false;
     if (!readOpusHead(file.get(), out)) return false;
-    const std::int64_t granule = lastGranulePosition(file.get());
-    if (granule <= 0) return false;
-    out->totalFrames = std::max<std::int64_t>(0, granule - static_cast<std::int64_t>(out->preSkip));
+    std::uint64_t granule = 0;
+    if (!lastGranulePosition(file.get(), &granule)) return false;
+    if (granule == 0 || granule > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        return false;
+    }
+    const std::int64_t signedGranule = static_cast<std::int64_t>(granule);
+    if (signedGranule < static_cast<std::int64_t>(out->preSkip)) return false;
+    out->totalFrames = signedGranule - static_cast<std::int64_t>(out->preSkip);
+    if (out->totalFrames > kMaxTrackFrames) return false;
     return true;
 }
 
@@ -265,23 +386,33 @@ class OpusSource {
 public:
     bool open(const std::string& path) {
         if (!file_.open(path)) return false;
+        fileSize_ = file_.size();
+        if (fileSize_ < 27) return false;
         if (!readOpusHead(file_.get(), &info_)) return false;
 
         int error = OPUS_OK;
         decoder_ = opus_decoder_create(kSampleRate, info_.channels, &error);
         if (error != OPUS_OK || decoder_ == nullptr) return false;
 
-        const std::int64_t granule = lastGranulePosition(file_.get());
-        if (granule <= 0) return false;
-        info_.totalFrames = std::max<std::int64_t>(0, granule - static_cast<std::int64_t>(info_.preSkip));
+        std::uint64_t granule = 0;
+        if (!lastGranulePosition(file_.get(), &granule)) return false;
+        if (granule == 0 ||
+            granule > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+            return false;
+        }
+        const std::int64_t signedGranule = static_cast<std::int64_t>(granule);
+        if (signedGranule < static_cast<std::int64_t>(info_.preSkip)) return false;
+        info_.totalFrames = signedGranule - static_cast<std::int64_t>(info_.preSkip);
+        if (info_.totalFrames > kMaxTrackFrames) return false;
         totalFrames_ = info_.totalFrames;
         remainingFrames_ = totalFrames_;
         skipRemaining_ = static_cast<std::int64_t>(info_.preSkip);
 
         // Restart the page walk and skip the header packets.
-        if (std::fseek(file_.get(), 0, SEEK_SET) != 0) return false;
+        if (fseeko(file_.get(), 0, SEEK_SET) != 0) return false;
+        havePage_ = false;
         segmentIndex_ = 0;
-        segmentCount_ = 0;
+        payloadOffset_ = 0;
         return true;
     }
 
@@ -311,29 +442,34 @@ public:
     }
 
 private:
-    bool readPageHeader() {
-        std::uint8_t header[27];
-        if (std::fread(header, 1, sizeof(header), file_.get()) != sizeof(header)) return false;
-        if (std::memcmp(header, "OggS", 4) != 0) return false;
-        const std::uint8_t segments = header[26];
-        if (std::fread(lacing_.data(), 1, segments, file_.get()) != segments) return false;
-        segmentCount_ = segments;
+    bool readNextPage() {
+        if (!readOggPage(file_.get(), fileSize_, &page_)) return false;
+        havePage_ = true;
         segmentIndex_ = 0;
+        payloadOffset_ = 0;
         return true;
     }
 
     bool nextPacket() {
         packet_.clear();
         for (;;) {
-            if (segmentIndex_ >= segmentCount_ && !readPageHeader()) return false;
-            while (segmentIndex_ < segmentCount_) {
-                const std::uint8_t length = lacing_[segmentIndex_++];
-                const std::size_t at = packet_.size();
-                packet_.resize(at + length);
-                if (length > 0 &&
-                    std::fread(packet_.data() + at, 1, length, file_.get()) != length) {
+            if (!havePage_ || segmentIndex_ >= page_.lacing.size()) {
+                if (!readNextPage()) return false;
+                continue;
+            }
+            while (segmentIndex_ < page_.lacing.size()) {
+                const std::uint8_t length = page_.lacing[segmentIndex_++];
+                if (payloadOffset_ > page_.payload.size() ||
+                    length > page_.payload.size() - payloadOffset_) {
                     return false;
                 }
+                if (packet_.size() + length > kMaxOggPacketBytes) return false;
+                packet_.insert(packet_.end(),
+                               page_.payload.begin() +
+                                   static_cast<std::ptrdiff_t>(payloadOffset_),
+                               page_.payload.begin() +
+                                   static_cast<std::ptrdiff_t>(payloadOffset_ + length));
+                payloadOffset_ += length;
                 if (length < 255) return !packet_.empty();
             }
         }
@@ -384,11 +520,13 @@ private:
     }
 
     File file_;
+    std::int64_t fileSize_ = 0;
     OpusStreamInfo info_{};
     OpusDecoder* decoder_ = nullptr;
-    std::array<std::uint8_t, 255> lacing_{};
-    int segmentCount_ = 0;
-    int segmentIndex_ = 0;
+    OggPage page_;
+    bool havePage_ = false;
+    std::size_t segmentIndex_ = 0;
+    std::size_t payloadOffset_ = 0;
     std::vector<std::uint8_t> packet_;
     std::array<std::int16_t, kOpusMaxFrameSamples * 2> pcm_{};
     std::size_t pendingIndex_ = 0;
@@ -416,7 +554,8 @@ MediaInfo probeImpl(const std::string& path) {
         info.sampleRate = format.sampleRate;
         info.channels = format.channels;
         const std::int64_t frames = static_cast<std::int64_t>(format.dataSize / format.blockAlign());
-        info.durationMs = frames * 1000 / format.sampleRate;
+        if (frames > kMaxTrackFrames) return info;
+        info.durationMs = framesToMs(frames);
     } else if (std::memcmp(magic, "OggS", 4) == 0) {
         OpusStreamInfo stream;
         if (!readOpusInfo(path, &stream)) return info;
@@ -424,7 +563,7 @@ MediaInfo probeImpl(const std::string& path) {
         info.format = OutputFormat::OggOpus;
         info.sampleRate = kSampleRate;
         info.channels = stream.channels;
-        info.durationMs = stream.totalFrames * 1000 / kSampleRate;
+        info.durationMs = framesToMs(stream.totalFrames);
     } else {
         return info;
     }
@@ -432,7 +571,9 @@ MediaInfo probeImpl(const std::string& path) {
     const std::int64_t bytes = file.size();
     if (bytes > 0 && info.durationMs > 0) {
         const double seconds = static_cast<double>(info.durationMs) / 1000.0;
-        info.bitrateKbps = static_cast<int>(std::lround(static_cast<double>(bytes) * 8.0 / seconds / 1000.0));
+        const double kbps = static_cast<double>(bytes) * 8.0 / seconds / 1000.0;
+        info.bitrateKbps =
+            static_cast<int>(std::lround(std::clamp(kbps, 0.0, 2147483647.0)));
     }
     return info;
 }
@@ -519,7 +660,7 @@ bool render(const std::string& input, const std::string& output, OutputFormat fo
                                       &opusError);
         if (opusError != OPUS_OK || encoder == nullptr) return fail("could not open the Opus encoder");
 
-        opus_encoder_ctl(encoder, OPUS_SET_BITRATE(bitrateBps));
+        opus_encoder_ctl(encoder, OPUS_SET_BITRATE(std::clamp(bitrateBps, 6000, 510000)));
         opus_encoder_ctl(encoder, OPUS_SET_VBR(1));
         opus_encoder_ctl(encoder, OPUS_SET_COMPLEXITY(10));
         opus_encoder_ctl(encoder, OPUS_SET_SIGNAL(voipApplication ? OPUS_SIGNAL_VOICE : OPUS_SIGNAL_MUSIC));
@@ -543,7 +684,7 @@ bool render(const std::string& input, const std::string& output, OutputFormat fo
         const std::size_t got = isWav ? wavSource.read(frame.data(), frame.size())
                                       : opusSource.read(frame.data(), frame.size());
         if (got == 0) break;
-        // Pad the final partial frame.
+        // DSP works on fixed 480-sample frames; only real samples reach the output.
         if (got < frame.size()) {
             std::fill(frame.begin() + static_cast<std::ptrdiff_t>(got), frame.end(), 0);
         }
@@ -553,12 +694,13 @@ bool render(const std::string& input, const std::string& output, OutputFormat fo
         if (useOgg) {
             const int bytes = opus_encode(encoder, frame.data(), static_cast<int>(frame.size()),
                                           packet.data(), static_cast<opus_int32>(packet.size()));
-            if (bytes < 0 || !ogg.writePacket(packet.data(), static_cast<std::size_t>(bytes),
-                                              static_cast<int>(frame.size()))) {
+            // The final partial frame is trimmed by the Ogg granule position.
+            const int samples = static_cast<int>(got);
+            if (bytes < 0 || !ogg.writePacket(packet.data(), static_cast<std::size_t>(bytes), samples)) {
                 ok = false;
                 break;
             }
-        } else if (!wav.writeFrames(frame.data(), frame.size())) {
+        } else if (!wav.writeFrames(frame.data(), got)) {
             ok = false;
             break;
         }

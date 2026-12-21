@@ -17,29 +17,6 @@
     <string name="dsp_auto_gain">Auto Gain</string>
     <string name="dsp_raw_bypass">Raw Bypass</string>
 
-    <string name="mode_base">BASE</string>
-    <string name="mode_shizuku">SHIZUKU</string>
-    <string name="mode_pill_description">Privilege mode: %1$s</string>
-    <string name="mode_dialog_title">Privilege mode</string>
-    <string name="mode_dialog_base_title">Base Mode</string>
-    <string name="mode_dialog_base_body">Rootless capture through RECORD_AUDIO and a microphone foreground service. Works on every device with no setup.</string>
-    <string name="mode_dialog_shizuku_title">Shizuku Mode</string>
-    <string name="mode_dialog_shizuku_body">Adds elevated process priority, CPU affinity and a wake lock so OEM battery managers stop dropping buffers.</string>
-    <string name="mode_status_installed">Shizuku installed</string>
-    <string name="mode_status_not_installed">Shizuku not installed</string>
-    <string name="mode_status_running">Service running</string>
-    <string name="mode_status_stopped">Service not running</string>
-    <string name="mode_status_granted">Permission granted</string>
-    <string name="mode_status_denied">Permission not granted</string>
-    <string name="mode_grant">Grant Shizuku permission</string>
-    <string name="mode_get_shizuku">Get Shizuku</string>
-    <string name="mode_close">Close</string>
-    <string name="mode_fallback_notice">Shizuku stopped. Sui fell back to Base Mode without interrupting the session.</string>
-    <string name="mode_dismiss">Dismiss</string>
-    <string name="mode_prefer">Use Shizuku Mode</string>
-    <string name="mode_prefer_desc">Shizuku is running and permitted, so Sui uses a higher process priority. Turn it off to record in Base Mode.</string>
-    <string name="mode_prefer_locked">Grant the Shizuku permission to switch this on.</string>
-    <string name="mode_prefer_unavailable">Shizuku is not running, so Sui records in Base Mode until it is.</string>
 
     <string name="library_empty_title">No recordings yet</string>
     <string name="library_empty_body">Captures you make with Sui show up here with their waveform, codec details and DSP tags.</string>
@@ -71,6 +48,7 @@
     <string name="library_rename_save">Save</string>
     <string name="library_notice_exported">Exported a copy</string>
     <string name="library_notice_export_failed">Could not export the recording</string>
+    <string name="library_notice_share_failed">Could not share the recording</string>
 
     <string name="player_position">%1$s / %2$s</string>
     <string name="player_speed">Speed</string>
@@ -96,7 +74,6 @@
     <string name="settings_section_dsp">DSP tuning</string>
     <string name="settings_section_encoding">Encoding</string>
     <string name="settings_section_input">Input routing</string>
-    <string name="settings_section_mode">Privilege mode</string>
     <string name="naming_error_blank">Enter a template, or leave the default.</string>
     <string name="naming_error_illegal">These characters are not allowed: \ / : * ? " &lt; &gt; |</string>
     <string name="naming_error_long">Keep the template under 65 characters.</string>
@@ -132,9 +109,6 @@
     <string name="input_mic_top">Top mic</string>
     <string name="input_bluetooth">Bluetooth</string>
     <string name="input_wired">Wired headset</string>
-    <string name="input_system_audio">System audio</string>
-    <string name="input_system_audio_locked">Requires Shizuku Mode</string>
-    <string name="input_system_audio_unavailable">System audio loopback is not available in this build. Sui records from the default microphone.</string>
     <string name="input_device_missing">No matching device is connected, so Sui records from the default microphone.</string>
 
     <string name="visualizer_bars">Bars</string>
@@ -167,7 +141,8 @@
     <string name="recording_state_with_bookmarks">%1$s · %2$d bookmark(s)</string>
     <string name="recording_error_start">Could not start the recorder. Check microphone access and try again.</string>
     <string name="recording_error_permission">Microphone permission is required to record.</string>
-    <string name="recording_error_route">Could not open the selected input. The take was saved.</string>
+    <string name="recording_error_route">Could not open the selected input. The take was not saved.</string>
+    <string name="recording_error_save">Could not save the recording.</string>
 
     <string name="cd_record">Start recording</string>
     <string name="cd_pause">Pause recording</string>

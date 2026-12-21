@@ -46,9 +46,3 @@ app/src/main/cpp/third_party/
 *.swp
 # GitHub Actions log bundles downloaded for debugging
 logs_*/
-
-# Local notes and agent files
-CLAUDE.md
-AGENTS.md
-checklist.md
-roadmap.md

@@ -1,21 +1,32 @@
 package com.trizon.sui.core.session
 
 import android.content.Context
-import android.os.Environment
 import com.trizon.sui.core.model.AppSettings
 import com.trizon.sui.core.model.OutputFormat
 import com.trizon.sui.core.util.NamingTemplate
 import java.io.File
+import java.nio.file.Files
 import java.time.LocalDateTime
 
-/** Chooses recording paths in the app's external files folder. */
+/** Chooses recording paths in the app's private files folder. */
 object RecordingStorage {
 
     private const val FOLDER = "Sui"
 
     fun directory(context: Context): File {
-        val base = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
+        val base = context.filesDir
         return File(base, FOLDER).apply { mkdirs() }
+    }
+
+    /// True when [file] is a regular path directly inside the recordings folder.
+    fun isManaged(context: Context, file: File): Boolean {
+        return runCatching {
+            val directory = directory(context).canonicalFile
+            if (Files.isSymbolicLink(file.toPath())) return@runCatching false
+            val canonical = file.canonicalFile
+            if (Files.isSymbolicLink(canonical.toPath())) return@runCatching false
+            canonical.parentFile == directory
+        }.getOrDefault(false)
     }
 
     fun extensionFor(format: OutputFormat): String = when (format) {

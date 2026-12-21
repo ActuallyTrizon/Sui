@@ -70,6 +70,9 @@ public:
 
     [[nodiscard]] std::string lastError() const;
 
+    /// Reports an audio output failure and pauses the decoder.
+    void reportOutputError(const std::string& message);
+
 private:
     void decoderLoop();
     void drainSonic();

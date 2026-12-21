@@ -7,9 +7,6 @@
     native <methods>;
 }
 
-# Shizuku talks to the provider via reflection and ContentProvider authorities.
--keep class rikka.shizuku.** { *; }
--keep class moe.shizuku.** { *; }
 
 # Kotlin coroutines internals are safe to keep as-is.
 -dontwarn kotlinx.coroutines.**

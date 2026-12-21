@@ -3,12 +3,13 @@
 A rootless, open source audio recorder and player for Android. Sui captures through Oboe, cleans
 the signal in a native C++ chain at 48 kHz mono with 480 sample frames, and encodes with libopus.
 The chain runs WebRTC HPF and AEC3, RNNoise, a VAD gate and WebRTC AGC2. Users can control AGC
-target, VAD threshold, Opus bitrate, application mode, input routing and Base or Shizuku mode.
+target, VAD threshold, Opus bitrate, application mode and input routing.
 
-Status: 0.2.2. Version 0.1.0 had a recorder, library and player. Version 0.2.0 moved to WebRTC
-Audio Processing, a native Oboe and opusfile playback engine, a Room library, live mode switching,
-input routing and offline reprocessing. Version 0.2.1 fixed review issues. Version 0.2.2 fixes a
-microphone gain regression from 0.2.0 and cleans up code and docs. See [PROGRESS.md](PROGRESS.md).
+Status: 0.2.3 in progress (version still 0.2.2 until release). Version 0.1.0 had a recorder,
+library and player. Version 0.2.0 moved to WebRTC Audio Processing, a native Oboe and opusfile
+playback engine, a Room library, input routing and offline reprocessing. Version 0.2.1 fixed review
+issues. Version 0.2.2 fixes a microphone gain regression from 0.2.0. Version 0.2.3 fixes the next
+review and security checklist items. See [PROGRESS.md](PROGRESS.md).
 
 ## Features
 
@@ -22,16 +23,12 @@ microphone gain regression from 0.2.0 and cleans up code and docs. See [PROGRESS
 | About | Developer profile, repository link, license and version in Settings |
 | Privacy | All audio stays on device. Sui declares no network permission. |
 
-## Base Mode and Shizuku Mode
+## Permissions and privileges
 
-| | Base Mode (default) | Shizuku Mode (opt in) |
-| --- | --- | --- |
-| Setup | Grant `RECORD_AUDIO` | Install Shizuku and grant its API permission |
-| Capture | Standard Oboe input stream | Same input path with elevated process priority |
-| Process priority | Normal foreground service | Elevated nice value, CPU affinity, wake lock and appops support |
-| Failure behaviour | None | Binder death falls back to Base Mode without dropping the session |
-
-Shizuku does not grant root. Android still decides what Sui can reach.
+Sui runs fully rootless with `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, a microphone foreground service,
+notifications and an optional runtime `BLUETOOTH_CONNECT` request when the Bluetooth input is picked.
+No network permission is declared. The earlier Shizuku mode was removed in 0.2.3 because it did not
+perform any privileged operation.
 
 ## Requirements
 
@@ -77,21 +74,23 @@ The audio callback does no allocation, locking, JNI or disk I/O.
 
 ## Where recordings live
 
-Takes are written to the app's external Music folder
-(`Android/data/com.trizon.sui/files/Music/Sui`). No storage permission is needed. Library
-indexes that folder in place. Share uses a `FileProvider` URI. Export uses the Storage Access
-Framework. Bookmarks and DSP tags live in Room, keyed by path.
+Takes are written to the app's private files folder (`files/Sui` inside the app sandbox). No
+storage permission is needed, and other apps cannot read the folder. Library indexes that folder
+in place and rejects symlinks or paths outside it. Share sends a copy through a `FileProvider`
+URI. Export writes a copy through the Storage Access Framework. Bookmarks and DSP tags live in
+Room, keyed by path.
 
 ## Known limits
 
 - Playback supports `.opus` and 48 kHz WAV. Other WAV rates are refused.
 - Offline rerender accepts 48 kHz WAV or Ogg/Opus input.
-- The AB loop checks its end point on each 480 sample chunk, so it can overshoot by up to 10 ms.
+- The AB loop stops decoding at B and wraps when the played position reaches B, so the error is
+  bounded by the audio output buffer latency rather than the full playback ring.
 - Waveform peaks are built during capture and stored with the take.
 - Input routing uses a real `AudioDeviceInfo` endpoint. If the selected device is absent, capture
   falls back to the platform default microphone.
-- System audio loopback is not implemented. It needs `MediaProjection`, which the Oboe input path
-  does not use.
+- System audio loopback is not implemented. It needs `MediaProjection` and Android 10+'s
+  `AudioPlaybackCapture` path, not the Oboe microphone input path.
 
 ## Third party licenses
 

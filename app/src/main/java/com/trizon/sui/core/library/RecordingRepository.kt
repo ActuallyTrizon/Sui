@@ -44,6 +44,14 @@ class RecordingRepository(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val reconciling = MutableStateFlow(true)
+
+    @Volatile
+    private var activeRecordingPath: String? = null
+
+    /// Marks the take the foreground service is still writing, so refresh skips it.
+    fun setActiveRecording(path: String?) {
+        activeRecordingPath = path
+    }
     private val bookmarkMutex = Mutex()
     private val refreshMutex = Mutex()
 
@@ -67,10 +75,11 @@ class RecordingRepository(
     }
 
     private suspend fun reconcile() {
+        val active = activeRecordingPath
         val files = directory()
             .listFiles { file -> file.isFile && file.extension.lowercase() in SUPPORTED_EXTENSIONS }
-            ?.toList()
-            .orEmpty()
+            ?.filter { file -> RecordingStorage.isManaged(context, file) && file.absolutePath != active }
+            ?: emptyList()
         val known = dao.recordings().associateBy { it.path }
         val onDisk = files.mapTo(HashSet()) { it.absolutePath }
 
@@ -82,8 +91,7 @@ class RecordingRepository(
         }
 
         for (stale in known.keys - onDisk) {
-            dao.delete(stale)
-            dao.deleteBookmarks(stale)
+            dao.deleteWithBookmarks(stale)
         }
     }
 
@@ -119,7 +127,7 @@ class RecordingRepository(
         scope.launch {
             runCatching {
                 val file = File(path)
-                if (!file.exists()) return@runCatching
+                if (!file.exists() || !RecordingStorage.isManaged(context, file)) return@runCatching
                 val envelope = if (peaks.isNotEmpty()) {
                     peaks
                 } else {
@@ -132,11 +140,12 @@ class RecordingRepository(
 
     suspend fun delete(entry: RecordingEntry): Boolean = withContext(Dispatchers.IO) {
         val file = File(entry.path)
+        if (!RecordingStorage.isManaged(context, file)) return@withContext false
+        if (file.absolutePath == activeRecordingPath) return@withContext false
         val deleted = runCatching { file.delete() }.getOrDefault(false)
         val removed = deleted || !file.exists()
         if (removed) {
-            dao.delete(entry.path)
-            dao.deleteBookmarks(entry.path)
+            dao.deleteWithBookmarks(entry.path)
         }
         removed
     }
@@ -147,17 +156,25 @@ class RecordingRepository(
         withContext(Dispatchers.IO) {
             runCatching {
                 val source = File(entry.path)
-                require(source.isFile) { "The recording is gone." }
+                require(source.isFile && RecordingStorage.isManaged(context, source)) {
+                    "The recording is gone."
+                }
                 val base = NamingTemplate.sanitize(newBaseName)
                 val extension = source.extension
                 val target = File(source.parentFile, if (extension.isEmpty()) base else "$base.$extension")
+                require(RecordingStorage.isManaged(context, target)) { "Invalid recording name." }
                 if (target.absolutePath == source.absolutePath) return@runCatching entry
                 require(!target.exists()) { "A recording with that name already exists." }
                 if (!source.renameTo(target)) error("Could not rename the file.")
                 val oldPath = entry.path
                 val newPath = target.absolutePath
-                dao.rename(oldPath, newPath, target.nameWithoutExtension)
-                dao.renameBookmarks(oldPath, newPath)
+                try {
+                    dao.renameWithBookmarks(oldPath, newPath, target.nameWithoutExtension)
+                } catch (error: Exception) {
+                    // Put the file back so disk and index do not diverge.
+                    target.renameTo(source)
+                    throw IllegalStateException("Could not update the library index.", error)
+                }
                 entry.copy(path = newPath, name = target.nameWithoutExtension)
             }
         }
@@ -167,6 +184,10 @@ class RecordingRepository(
     suspend fun reRender(entry: RecordingEntry, settings: AppSettings): Result<File> {
         if (!entry.canReRender) {
             return Result.failure(IllegalStateException("Only 48 kHz recordings can be re-rendered offline."))
+        }
+        val source = File(entry.path)
+        if (!RecordingStorage.isManaged(context, source)) {
+            return Result.failure(IllegalStateException("The recording is gone."))
         }
 
         val target = withContext(Dispatchers.IO) { uniqueTarget(entry, settings.encoding.format) }

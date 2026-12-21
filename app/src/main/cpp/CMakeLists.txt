@@ -5,6 +5,7 @@ project(sui LANGUAGES C CXX)
 # The portable DSP core can be built (and unit tested) on a desktop toolchain by
 # configuring this file directly with -DSUI_HOST_BUILD=ON.
 option(SUI_HOST_BUILD "Build only the portable DSP core: no Oboe, no JNI" OFF)
+option(SUI_BUILD_TESTS "Build host checks for the portable DSP core" ON)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,4 +69,8 @@ if(NOT SUI_HOST_BUILD)
         VISIBILITY_INLINES_HIDDEN ON
         OUTPUT_NAME "sui"
     )
+elseif(SUI_BUILD_TESTS)
+    add_executable(sui_host_checks tests/host_checks.cpp)
+    target_link_libraries(sui_host_checks PRIVATE sui_dsp)
+    target_compile_options(sui_host_checks PRIVATE -Wall -Wextra -O2)
 endif()

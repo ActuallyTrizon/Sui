@@ -1,7 +1,5 @@
 package com.trizon.sui.core.model
 
-import com.trizon.sui.core.mode.PrivilegeMode
-
 /** DSP settings; the native side clamps them again before use. */
 data class DspSettings(
     val voiceIsolation: Boolean = true,
@@ -44,13 +42,12 @@ data class EncodingSettings(
     }
 }
 
-/** Capture source. [SystemAudio] is not implemented yet. */
+/** Capture source backed by a real input endpoint or the platform default. */
 enum class InputSource {
     MicBottom,
     MicTop,
     Bluetooth,
     WiredHeadset,
-    SystemAudio,
 }
 
 /** Everything the user can configure, persisted as one snapshot in DataStore. */
@@ -61,8 +58,6 @@ data class AppSettings(
     val visualizer: VisualizerStyle = VisualizerStyle.Bars,
     val input: InputSource = InputSource.MicBottom,
     val namingTemplate: String = DEFAULT_NAMING_TEMPLATE,
-    /// Requested privilege level; reports Base while Shizuku is unavailable.
-    val mode: PrivilegeMode = PrivilegeMode.Shizuku,
 ) {
     companion object {
         const val DEFAULT_NAMING_TEMPLATE = "Sui_{YYYY-MM-DD}_{HH-mm-ss}"

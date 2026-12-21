@@ -40,6 +40,7 @@ sealed interface LibraryNotice {
     data class RenameFailed(val reason: String?) : LibraryNotice
     data object Exported : LibraryNotice
     data object ExportFailed : LibraryNotice
+    data object ShareFailed : LibraryNotice
 }
 
 /** Screen state for the library and player. */
@@ -141,17 +142,17 @@ class LibraryViewModel(
 
     fun delete(entry: RecordingEntry) {
         viewModelScope.launch {
-            if (playback.state.value.entry?.path == entry.path) playback.release()
+            if (playback.state.value.entry?.path == entry.path) playback.releaseAndWait()
             if (!library.delete(entry)) _notice.value = LibraryNotice.DeleteFailed
         }
     }
 
     fun rename(entry: RecordingEntry, newName: String) {
         viewModelScope.launch {
+            if (playback.state.value.entry?.path == entry.path) playback.releaseAndWait()
             val result = library.rename(entry, newName)
             result.fold(
                 onSuccess = { renamed ->
-                    if (playback.state.value.entry?.path == entry.path) playback.release()
                     _notice.value = LibraryNotice.Renamed(renamed.name)
                 },
                 onFailure = { error ->
@@ -176,6 +177,10 @@ class LibraryViewModel(
     }
 
     fun shareIntent(entry: RecordingEntry) = exporter.shareIntent(entry)
+
+    fun shareFailed() {
+        _notice.value = LibraryNotice.ShareFailed
+    }
 
     fun exportTargetName(entry: RecordingEntry): String =
         entry.name + "." + entry.path.substringAfterLast('.')

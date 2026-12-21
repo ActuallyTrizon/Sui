@@ -9,22 +9,20 @@ import com.trizon.sui.core.data.SettingsRepository
 import com.trizon.sui.core.library.toTags
 import com.trizon.sui.core.model.DspSettings
 import com.trizon.sui.core.model.VisualizerStyle
-import com.trizon.sui.core.mode.ModeManager
-import com.trizon.sui.core.mode.PrivilegeMode
-import com.trizon.sui.core.mode.PrivilegeState
 import com.trizon.sui.core.nativebridge.NativeEngine
 import com.trizon.sui.core.session.RecordingController
 import com.trizon.sui.core.session.RecordingState
 import com.trizon.sui.di.AppContainer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RecorderViewModel(
     private val settingsRepository: SettingsRepository,
-    private val modeManager: ModeManager,
     private val recordingController: RecordingController,
 ) : ViewModel() {
 
@@ -35,8 +33,6 @@ class RecorderViewModel(
     val visualizer: StateFlow<VisualizerStyle> = settingsRepository.settings
         .map { it.visualizer }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), VisualizerStyle.Bars)
-
-    val privilege: StateFlow<PrivilegeState> = modeManager.state
 
     /** Mirrors the foreground service; survives activity recreation. */
     val recording: StateFlow<RecordingState> = recordingController.state
@@ -65,18 +61,6 @@ class RecorderViewModel(
 
     fun setRawBypass(enabled: Boolean) = updateDsp { it.copy(rawBypass = enabled) }
 
-    fun dismissFallbackNotice() = modeManager.clearFallbackNotice()
-
-    /** Surfaces the Shizuku permission dialog; a no-op when Shizuku is absent. */
-    fun requestShizukuPermission() {
-        modeManager.requestShizukuPermission()
-    }
-
-    /** Switches the running mode live, without an app restart. */
-    fun setPreferredMode(shizuku: Boolean) {
-        modeManager.setPreferredMode(if (shizuku) PrivilegeMode.Shizuku else PrivilegeMode.Base)
-    }
-
     /**
      * Persists the toggle and, when a take is running, applies it to the live
      * graph as well. The native side clamps and returns what it actually uses.
@@ -90,8 +74,8 @@ class RecorderViewModel(
                 current.copy(dsp = next)
             }
             applied?.let { dsp ->
-                val active = recordingController.state.value as? RecordingState.Active ?: return@launch
-                NativeEngine.setDspConfig(dsp)
+                recordingController.state.value as? RecordingState.Active ?: return@launch
+                withContext(Dispatchers.IO) { NativeEngine.setDspConfig(dsp) }
                 // Keep the take's tags truthful when a toggle changes mid-session;
                 // they are written to the index when the take is saved.
                 recordingController.setSessionTags(dsp.toTags().map { it.token })
@@ -106,7 +90,6 @@ class RecorderViewModel(
             initializer<RecorderViewModel> {
                 RecorderViewModel(
                     settingsRepository = container.settingsRepository,
-                    modeManager = container.modeManager,
                     recordingController = container.recordingController,
                 )
             }
