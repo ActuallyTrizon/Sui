@@ -189,17 +189,17 @@ fun RecorderScreen(
 @Stable
 private class LevelHistory(val size: Int = 42) {
     val values = FloatArray(size)
-    var revision by mutableIntStateOf(0)
+    val revision = mutableIntStateOf(0)
 
     fun push(value: Float) {
         for (index in 0 until size - 1) values[index] = values[index + 1]
         values[size - 1] = value
-        revision += 1
+        revision.intValue += 1
     }
 
     fun clear() {
         values.fill(0f)
-        revision += 1
+        revision.intValue += 1
     }
 }
 
@@ -270,7 +270,7 @@ private fun VisualizerCard(
                     .fillMaxWidth()
                     .height(96.dp),
             ) {
-                val revision = levels.revision
+                val revision = levels.revision.intValue
                 drawWave(
                     style = style,
                     levels = levels.values,
