@@ -84,10 +84,7 @@ fun SettingSwitch(
     }
 }
 
-/**
- * Slider that keeps a local value while dragging and only commits on release,
- * so a continuous drag does not write to DataStore on every frame.
- */
+/** Commits a slider value on release instead of on every drag frame. */
 @Composable
 fun SettingSlider(
     title: String,
@@ -128,12 +125,7 @@ fun SettingSlider(
     }
 }
 
-/**
- * Single-select chip group; the options arrive pre-resolved as label strings.
- *
- * Wrapping layout instead of a scrolling row: every option stays on screen, so
- * nothing is clipped off the edge on narrow phones or with large font scales.
- */
+/** Wrapping single-select chips; all options stay visible. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> ChoiceChips(

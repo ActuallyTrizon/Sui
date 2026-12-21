@@ -1,19 +1,13 @@
 package com.trizon.sui.core.model
 
-/**
- * How Sui themed itself. Dynamic color wins over [accent] when the platform
- * supports it, which mirrors Material You's own precedence rules.
- */
+/** Dynamic color wins over [accent] when the platform supports it. */
 data class ThemeSettings(
     val dynamicColor: Boolean = true,
     val amoled: Boolean = false,
     val accent: AccentPreset = AccentPreset.Sui,
 )
 
-/**
- * Accent seeds used when dynamic color is unavailable or disabled. The actual
- * color values live in the UI layer so the data model stays Compose-free.
- */
+/** Accent seeds for when dynamic color is off. Color values live in the UI layer. */
 enum class AccentPreset {
     Sui,
     Violet,
@@ -23,7 +17,7 @@ enum class AccentPreset {
     Neutral,
 }
 
-/** Visual treatments offered for the reactive audio visualizer. */
+/** Visualizer treatments. */
 enum class VisualizerStyle {
     Bars,
     Line,

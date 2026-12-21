@@ -5,8 +5,8 @@ import com.trizon.sui.core.model.MediaMetadata
 import com.trizon.sui.core.model.OutputFormat
 
 /**
- * Kotlin bridge to the native engine. Methods are registered from JNI_OnLoad,
- * so these signatures are the contract. Calls fail softly when loading fails.
+ * Kotlin bridge to the native engine. Signatures must match JNI registration.
+ * Calls fail softly when the library is unavailable.
  */
 object NativeEngine {
 

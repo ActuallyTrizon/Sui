@@ -7,13 +7,7 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-/**
- * All reads and writes for the library index.
- *
- * The observable queries are what makes the library reactive: a take that is
- * inserted when the writer closes the container reaches the screen as a new
- * flow emission, with no manual refresh and no app restart.
- */
+/** Reads and writes for the library index. Observable queries drive the UI. */
 @Dao
 abstract class RecordingDao {
 

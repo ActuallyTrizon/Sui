@@ -41,9 +41,8 @@ struct PipelineStats {
 };
 
 /**
- * Recording core: capture in, Opus/Ogg or WAV out.
- * The Oboe callback pushes to a lock-free ring. A DSP thread processes
- * 480-sample frames and a writer thread owns all file I/O.
+ * Recording core. The Oboe callback pushes to a lock-free ring; a DSP thread
+ * processes 480-sample frames and a writer thread owns file I/O.
  */
 class RecordingPipeline {
 public:

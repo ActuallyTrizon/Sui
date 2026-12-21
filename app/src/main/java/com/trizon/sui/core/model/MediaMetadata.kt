@@ -1,13 +1,10 @@
 package com.trizon.sui.core.model
 
 /**
- * What a recording file says about itself, read from its container header by
- * the native probe.
+ * Metadata read from the container header by the native probe.
  *
- * @param durationMs container duration, excluding codec pre-skip
- * @param bitrateKbps average rate implied by file size and duration, which is
- *        what the library list shows; the encoder target is not recorded in the
- *        container for Opus
+ * @param durationMs duration excluding codec pre-skip
+ * @param bitrateKbps average rate from file size and duration (Opus does not store the target)
  */
 data class MediaMetadata(
     val durationMs: Long,

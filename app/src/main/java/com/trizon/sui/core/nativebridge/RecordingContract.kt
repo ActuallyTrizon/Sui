@@ -3,39 +3,35 @@ package com.trizon.sui.core.nativebridge
 import com.trizon.sui.core.model.OutputFormat
 
 /**
- * Android audio source preset, mirroring `oboe::InputPreset`.
- *
- * The declaration order matters: the ordinal is what crosses JNI. Oboe's own
- * values have gaps (AAudio skips 2..4 and 8), so the native side maps ordinals
- * through an explicit switch rather than casting.
+ * Mirrors `oboe::InputPreset`. Ordinals cross JNI and are mapped by the native side.
  */
 enum class CapturePreset {
-    /** Speech recognition tuning: minimal platform processing, our DSP does the rest. */
+    /** Speech input; our DSP does the rest. */
     VoiceRecognition,
 
-    /** Telephony tuning; the platform may apply its own AEC/NS. */
+    /** Telephony input; the platform may add AEC/NS. */
     VoiceCommunication,
 
-    /** No platform effects at all. Quiet, but the cleanest input for the graph. */
+    /** No platform effects; quiet but clean. */
     Unprocessed,
 
-    /** Low-latency, decoupled from playback; intended for live monitoring. */
+    /** Low-latency input for live monitoring. */
     VoicePerformance,
 
     /** Video capture tuning. */
     Camcorder,
 
-    /** Whatever the platform considers default. */
+    /** Platform default. */
     Generic,
 }
 
 /**
- * Everything needed to open a recording file and start capture.
+ * Opens a recording file and starts capture.
  *
  * @param path absolute destination; the extension must match [format]
- * @param bitrateKbps Opus target bitrate, ignored for WAV
- * @param voipOpus tune Opus for speech (VOIP) instead of music (AUDIO)
- * @param monitor play the processed signal back while recording (headphones!)
+ * @param bitrateKbps Opus bitrate, ignored for WAV
+ * @param voipOpus Opus speech mode instead of music
+ * @param monitor play processed audio back while recording
  */
 data class RecordingRequest(
     val path: String,
@@ -47,12 +43,10 @@ data class RecordingRequest(
 )
 
 /**
- * Counters for the running session. All values are monotonic for that session.
+ * Monotonic counters for the current session.
  *
- * @param captureSamplesDropped samples the audio callback could not hand over
- *        because the DSP thread was behind; a non-zero value for a long
- *        recording means the thread priority needs attention
- * @param packetsDropped encoded packets lost between DSP and writer threads
+ * @param captureSamplesDropped samples dropped because the DSP thread fell behind
+ * @param packetsDropped packets lost between DSP and writer
  */
 data class RecordingStats(
     val framesProcessed: Long,

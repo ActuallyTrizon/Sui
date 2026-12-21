@@ -8,10 +8,7 @@ struct OggOpusFile;
 
 namespace sui {
 
-/**
- * Random-access decoder for Sui's Opus and WAV files. Output is always mono
- * int16 at 48 kHz. Not thread safe; used only by the decode thread.
- */
+/** Decodes Opus/WAV to mono int16 at 48 kHz. Used only by the decode thread. */
 class PlaybackSource {
 public:
     enum class Kind { None, Opus, Wav };
@@ -38,7 +35,7 @@ public:
 
     bool seekTo(std::int64_t ms);
 
-    /// Returns frames written, 0 at end of file, or -1 on decode error.
+    /// Frames written, 0 at EOF, or -1 on decode error.
     int read(std::int16_t* dst, int frames);
 
 private:

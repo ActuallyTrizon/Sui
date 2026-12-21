@@ -115,11 +115,20 @@ jobs:
           path: gradle-build.log
           retention-days: 7
 
+      - name: Name release APK
+        if: success()
+        run: |
+          VERSION="$(sed -n 's/^[[:space:]]*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)"
+          test -n "$VERSION"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk "dist/Sui-${VERSION}.apk"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+
       - name: Upload release APK
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: sui-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: Sui-${{ env.APP_VERSION }}
+          path: dist/Sui-${{ env.APP_VERSION }}.apk
           if-no-files-found: error
           retention-days: 14

@@ -21,9 +21,8 @@ inline constexpr float kMinPlaybackSpeed = 0.5f;
 inline constexpr float kMaxPlaybackSpeed = 2.0f;
 
 /**
- * Decodes on a worker thread, applies Sonic time stretch, and feeds an
- * 80 ms lock-free ring. The Oboe callback only drains the ring.
- * Position follows the frames handed to the output stream.
+ * Decodes and time-stretches on a worker thread into an 80 ms ring.
+ * The Oboe callback only drains it; position follows output frames.
  */
 class PlaybackEngine {
 public:

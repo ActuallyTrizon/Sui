@@ -7,10 +7,7 @@
 
 namespace sui {
 
-/**
- * Ogg writer for a single Opus stream: OpusHead, OpusTags, audio pages and
- * an EOS page. Runs on the writer thread; not thread safe.
- */
+/** Ogg Opus writer. Runs on the writer thread; not thread safe. */
 class OggOpusWriter {
 public:
     OggOpusWriter() = default;

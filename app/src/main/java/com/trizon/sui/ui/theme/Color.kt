@@ -6,14 +6,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import com.trizon.sui.core.model.AccentPreset
 
-/**
- * Hand-tuned tonal pair for a single accent.
- *
- * Only the roles that carry Sui's identity are overridden; everything else stays
- * on the Material 3 baseline so the app still reads as a system app. Each pair
- * is the tonal-40/90 (light) and tonal-80/30 (dark) approximation used by
- * Material color utilities.
- */
+/** Tonal pair for one accent. Other roles stay on the Material 3 baseline. */
 internal data class AccentPalette(
     val lightPrimary: Color,
     val lightOnPrimary: Color,
@@ -115,12 +108,7 @@ internal fun AccentPreset.darkScheme(): ColorScheme {
 /** Swatch color used in the accent picker. */
 fun AccentPreset.swatchColor(): Color = palette().lightPrimary
 
-/**
- * True black surfaces for OLED panels.
- *
- * `surface` and `background` go fully black while the container roles keep a
- * near-black ramp so elevation still reads without lifting the panel pixels.
- */
+/** True black surfaces for OLED; containers keep a near-black ramp. */
 internal fun ColorScheme.toAmoled(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,

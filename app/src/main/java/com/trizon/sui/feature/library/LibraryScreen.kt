@@ -70,12 +70,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /**
- * Library and player.
- *
- * The list comes from the Room index (see `RecordingRepository`), which is kept
- * in step with the recording folder, so there is no separate "import" step:
- * anything Sui or the user drops there shows up on the next refresh, with its
- * real container metadata and a waveform envelope.
+ * Library and player. Rows come from the Room index, which mirrors the
+ * recordings folder on refresh; there is no separate import step.
  */
 @Composable
 fun LibraryScreen(
@@ -95,8 +91,7 @@ fun LibraryScreen(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
 
-    // Re-sync with the folder whenever the Library screen enters composition,
-    // so a file copied in while Sui was running shows up on returning here.
+    // Re-sync with the folder when this screen enters composition.
     LaunchedEffect(Unit) { viewModel.refresh() }
     val noticeText = notice?.let { messageFor(it) }
 
@@ -353,8 +348,7 @@ private fun RecordingCard(
             )
 
             if (entry.tags.isNotEmpty()) {
-                // `map` is inline, so the resource lookup may stay inline too;
-                // joining happens on the resolved strings.
+                // `map` is inline, so `stringResource` stays valid here.
                 val labels = entry.tags.map { stringResource(tagLabelRes(it)) }
                 Text(
                     text = labels.joinToString(" · "),
@@ -387,7 +381,7 @@ private fun RecordingCard(
     }
 }
 
-/** Duration · format · bitrate · sample rate, or the unreadable hint. */
+/** Duration, format, bitrate and sample rate, or the unreadable hint. */
 @Composable
 private fun RecordingEntry.describe(): String {
     val media = metadata

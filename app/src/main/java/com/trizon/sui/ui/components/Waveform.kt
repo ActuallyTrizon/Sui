@@ -18,17 +18,12 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
 /**
- * Waveform drawn from a pre-computed peak envelope.
- *
- * The envelope comes from the native analyser (one value per bucket), so nothing
- * here touches audio: it is a pure function of `peaks`, `progress` and the
- * markers. Bars left of [progress] are drawn in the "played" color, which makes
- * it double as the player's scrubber.
+ * Draws a peak envelope; bars left of [progress] use the played color.
  *
  * @param progress 0..1 playback position
  * @param bookmarks 0..1 marker positions
- * @param loopRange 0..1 A-B region, highlighted when set
- * @param onSeekFraction tap/drag callback, null for a non-interactive preview
+ * @param loopRange 0..1 A-B region
+ * @param onSeekFraction tap/drag callback; null makes a preview
  */
 @Composable
 fun Waveform(
@@ -84,7 +79,7 @@ fun Waveform(
 
         peaks.forEachIndexed { index, value ->
             val amplitude = value.coerceIn(0f, 1f)
-            // A one-pixel floor keeps silence visible as a baseline instead of a gap.
+            // Keep a baseline for silence.
             val barHeight = max(2f, size.height * amplitude)
             val x = index * (barWidth + gap)
             val color = if (x + barWidth / 2f <= playedX) playedColor else idleColor

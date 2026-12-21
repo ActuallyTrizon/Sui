@@ -5,11 +5,8 @@ import com.trizon.sui.core.model.MediaMetadata
 import com.trizon.sui.core.model.OutputFormat
 
 /**
- * One recording in the library.
- *
- * [peaks] is a fixed-resolution envelope (see `NativeEngine.analyseRecording`)
- * used for the list preview and the player scrubber; it is empty when the file
- * could not be decoded, and the UI falls back to a flat line.
+ * One library recording. [peaks] is the fixed-resolution waveform envelope;
+ * it is empty when decoding fails.
  */
 data class RecordingEntry(
     val path: String,
@@ -24,7 +21,7 @@ data class RecordingEntry(
 
     val format: OutputFormat? get() = metadata?.format
 
-    /** Offline re-render takes any 48 kHz take, WAV or Ogg/Opus. */
+    /** Offline render accepts any 48 kHz take. */
     val canReRender: Boolean get() = metadata?.let { it.sampleRate == 48_000 } == true
 }
 

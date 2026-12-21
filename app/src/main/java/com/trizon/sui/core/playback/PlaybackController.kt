@@ -32,10 +32,7 @@ data class PlaybackState(
     val hasLoop: Boolean get() = loopStartMs != null && loopEndMs != null
 }
 
-/**
- * Plays one recording through the native engine. Every native call runs on
- * the single playback dispatcher; state and the position ticker stay on main.
- */
+/** Plays one recording. Native calls run on one playback dispatcher; state stays on main. */
 class PlaybackController(private val engine: NativeEngine = NativeEngine) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

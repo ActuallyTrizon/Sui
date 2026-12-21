@@ -48,7 +48,7 @@ class RecordingRepository(
     @Volatile
     private var activeRecordingPath: String? = null
 
-    /// Marks the take the foreground service is still writing, so refresh skips it.
+    /// Marks the active take so refresh skips it.
     fun setActiveRecording(path: String?) {
         activeRecordingPath = path
     }
@@ -61,7 +61,6 @@ class RecordingRepository(
         }.stateIn(scope, SharingStarted.Eagerly, LibraryState())
 
     /// Re-reads the folder and imports old notes once.
-
     suspend fun refresh() = withContext(Dispatchers.IO) {
         refreshMutex.withLock {
             reconciling.value = true
@@ -122,7 +121,6 @@ class RecordingRepository(
     }
 
     /// Saves a finished take using its live waveform envelope.
-
     fun save(path: String, durationMs: Long, tags: List<String>, peaks: List<Float>) {
         scope.launch {
             runCatching {
@@ -151,7 +149,6 @@ class RecordingRepository(
     }
 
     /// Renames a take on disk and in the index.
-
     suspend fun rename(entry: RecordingEntry, newBaseName: String): Result<RecordingEntry> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -179,8 +176,7 @@ class RecordingRepository(
             }
         }
 
-    /// Writes a `-clean` copy of a take with the current DSP settings.
-
+    /// Writes a `-clean` copy with the current DSP settings.
     suspend fun reRender(entry: RecordingEntry, settings: AppSettings): Result<File> {
         if (!entry.canReRender) {
             return Result.failure(IllegalStateException("Only 48 kHz recordings can be re-rendered offline."))

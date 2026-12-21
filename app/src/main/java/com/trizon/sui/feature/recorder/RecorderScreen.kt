@@ -45,7 +45,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -181,10 +180,8 @@ fun RecorderScreen(
 }
 
 /**
- * Rolling window of the native RMS meter, kept off the Compose snapshot list.
- * The values live in a plain FloatArray and only [revision] is observable. The
- * visualizer reads it inside its draw scope, so a new level redraws the Canvas
- * without recomposing the screen around it.
+ * Rolling RMS window kept off the Compose snapshot list. Only [revision] is
+ * observable, so new levels redraw the Canvas without recomposing the screen.
  */
 @Stable
 private class LevelHistory(val size: Int = 42) {

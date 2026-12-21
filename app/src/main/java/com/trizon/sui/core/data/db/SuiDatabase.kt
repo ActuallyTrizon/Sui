@@ -8,13 +8,9 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 
 /**
- * The library index.
- *
- * One database, two tables: the takes themselves and their bookmarks. Schemas
- * are exported to `app/schemas` so every upgrade can be checked without a
- * device. Add a Migration to [MIGRATIONS] with each version change; never use
- * destructive fallback, because bookmarks and tags only live here. The folder
- * on disk stays authoritative for audio files.
+ * Library index: takes and bookmarks. Schemas export to `app/schemas`.
+ * Add a Migration to [MIGRATIONS] for each version change; never use
+ * destructive fallback. Audio files stay authoritative on disk.
  */
 @Database(
     entities = [RecordingEntity::class, BookmarkEntity::class],

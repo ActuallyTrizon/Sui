@@ -5,8 +5,7 @@
 
 #include "sui/dsp_tuning.h"
 
-// Opaque handles: the RNNoise struct tag is spelled here so no third-party
-// header leaks into the pipeline's interface.
+// Opaque handles; keep third-party headers out of this interface.
 struct DenoiseState;
 
 namespace webrtc {
@@ -16,10 +15,9 @@ class AudioProcessing;
 namespace sui {
 
 /**
- * Audio enhancement chain for one 480-sample frame at 48 kHz mono:
- * HPF + AEC3, RNNoise, VAD gate, then AGC2. AGC2 uses a second WebRTC
- * instance so it can run after RNNoise. `process()` does not allocate or lock
- * on the steady-state path. Tuning changes apply on the next frame.
+ * Enhancement chain for one 480-sample frame at 48 kHz mono:
+ * HPF + AEC3, RNNoise, VAD gate, AGC2. `process()` does not allocate or lock.
+ * Tuning changes apply on the next frame.
  */
 class DspChain {
 public:

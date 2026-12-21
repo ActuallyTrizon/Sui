@@ -44,10 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/**
- * Runs capture in the background. The service owns the native session and
- * publishes state through [RecordingController].
- */
+/** Owns the background capture session and publishes state through [RecordingController]. */
 class RecordingForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -91,9 +88,7 @@ class RecordingForegroundService : Service() {
             ACTION_STOP -> endSession()
             else -> if (filePath == null) stopSelf()
         }
-        // A capture cannot be resumed by the system: the audio streams and the
-        // half-written file are gone. Restarting would silently produce a file
-        // with a hole in it.
+        // Do not restart after process death: the streams and partial file are gone.
         return START_NOT_STICKY
     }
 
@@ -102,7 +97,7 @@ class RecordingForegroundService : Service() {
         startJob?.cancel()
         releaseWakeLock()
         if (finalizing) {
-            // Let the stop coroutine publish its result before the scope dies.
+            // Let the stop coroutine publish before the scope dies.
             super.onDestroy()
             return
         }
@@ -117,8 +112,7 @@ class RecordingForegroundService : Service() {
             pausedTotalMillis = 0L
             startedAtMillis = 0L
             inputDeviceId = 0
-            // Last-resort teardown: finalise and index the take before the
-            // service goes away, so the library and UI do not keep a stale row.
+            // Last-resort teardown: finalise and index the take.
             val ok = runCatching {
                 NativeEngine.stopRecording()
                 val peaks = NativeEngine.recordingPeaks().toList()
@@ -165,8 +159,7 @@ class RecordingForegroundService : Service() {
                     val format = settings.encoding.format
                     val bitrateKbps = settings.encoding.bitrateKbps
 
-                    // Unprocessed input is very quiet on many devices. Keep the
-                    // 0.1.0 preset that gave normal microphone gain.
+                    // VoiceRecognition keeps normal microphone gain on most devices.
                     val preset = CapturePreset.VoiceRecognition
 
                     // Apply the endpoint before opening the stream.

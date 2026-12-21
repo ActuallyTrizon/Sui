@@ -26,19 +26,14 @@ private const val STORE_NAME = "sui_settings"
 val Context.suiSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
 
 /**
- * Persists [AppSettings] and exposes it as a cold [Flow].
- *
- * Updates go through [update], which reads the current snapshot, applies the
- * caller's transform and writes every key back in one transaction. That keeps a
- * single source of truth instead of a setter per field, and makes it impossible
- * to persist a half-updated configuration.
+ * Persists [AppSettings] as a cold [Flow]. [update] applies a transform and
+ * writes every key in one transaction.
  */
 class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     val settings: Flow<AppSettings> = dataStore.data
         .catch { throwable ->
-            // A corrupt or unreadable store must not take the app down; fall back
-            // to defaults for this session.
+            // Use defaults if the store is unreadable.
             if (throwable is IOException) emit(emptyPreferences()) else throw throwable
         }
         .map(::toSettings)

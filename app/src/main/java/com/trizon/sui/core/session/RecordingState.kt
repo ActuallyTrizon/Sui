@@ -3,12 +3,8 @@ package com.trizon.sui.core.session
 import com.trizon.sui.core.model.OutputFormat
 
 /**
- * Public state of the recording session, mirrored by both the foreground
- * service and the recorder screen.
- *
- * It lives in the process-wide `RecordingController` rather than in the service
- * binder: the UI and the service are always in the same process, and a
- * StateFlow survives activity recreation without a bind/unbind dance.
+ * Recording state shared by the service and UI through `RecordingController`.
+ * The process-wide StateFlow survives activity recreation.
  */
 sealed interface RecordingState {
 
@@ -39,7 +35,7 @@ sealed interface RecordingState {
         val format: OutputFormat,
     ) : RecordingState
 
-    /** The session could not start or died; [message] is already user-facing. */
+    /** Start failed or the session died; [message] is user-facing. */
     data class Failed(val message: String) : RecordingState
 
     val isRecording: Boolean

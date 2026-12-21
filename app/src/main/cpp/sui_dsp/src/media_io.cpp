@@ -24,7 +24,7 @@ namespace sui {
 namespace {
 
 constexpr std::uint16_t kMaxOpusPacket = 1276;
-// Max Opus packet is 120 ms; two channels for stereo files.
+// 120 ms max Opus packet, two channels.
 constexpr int kOpusMaxFrameSamples = 5760;
 constexpr std::size_t kProbeTailBytes = 128 * 1024;
 constexpr std::size_t kMaxOggPacketBytes = 1024 * 1024;
@@ -498,7 +498,7 @@ private:
             }
 
             std::size_t frames = static_cast<std::size_t>(decoded);
-            // Drop encoder lookahead.
+            // Drop encoder look-ahead.
             if (skipRemaining_ > 0 && frames > 0) {
                 const std::size_t skip = std::min<std::size_t>(
                     frames, static_cast<std::size_t>(skipRemaining_));

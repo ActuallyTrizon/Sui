@@ -2,12 +2,7 @@ package com.trizon.sui.core.util
 
 import java.util.Locale
 
-/**
- * `mm:ss`, or `h:mm:ss` once a take passes an hour.
- *
- * Used by the recorder, the library and the player, so it lives here rather than
- * being duplicated per screen.
- */
+/** `mm:ss`, or `h:mm:ss` after one hour. */
 fun formatDuration(millis: Long): String {
     val totalSeconds = (millis.coerceAtLeast(0L)) / 1000
     val hours = totalSeconds / 3600

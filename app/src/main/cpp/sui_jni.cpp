@@ -75,7 +75,6 @@ jfloatArray tuningToJava(JNIEnv* env, const sui::DspTuning& clean) {
 }
 
 /// Maps the Kotlin InputPreset ordinal to Oboe values.
-
 oboe::InputPreset toOboePreset(jint ordinal) {
     switch (ordinal) {
         case 1: return oboe::InputPreset::VoiceCommunication;
@@ -107,10 +106,7 @@ jfloatArray nativeSanitizeTuning(JNIEnv* env, jclass /*clazz*/, jfloat vad, jint
     return tuningToJava(env, clean);
 }
 
-/**
- * @param format 0 = Ogg/Opus, 1 = WAV 16-bit, 2 = WAV 24-bit
- * @param preset mirrors the Kotlin CapturePreset enum
- */
+/// format: 0 = Ogg/Opus, 1 = WAV16, 2 = WAV24; preset: Kotlin CapturePreset ordinal.
 jboolean nativeStartRecording(JNIEnv* env, jclass /*clazz*/, jstring path, jint format,
                               jint bitrateKbps, jboolean voip, jint preset, jboolean monitor,
                               jboolean voiceIsolation, jboolean echoCancellation,

@@ -3,10 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-// The third-party headers are included here deliberately: this translation unit
-// is the compile-time contract between Sui and the vendored audio libraries. If
-// an upstream include path or API drifts, the build fails here rather than in
-// the audio callback.
+// Include third-party headers here so API drift fails this build, not the audio callback.
 #include <opus.h>
 #include <opusfile.h>
 #include <rnnoise.h>
@@ -45,15 +42,14 @@ DspTuning sanitize(const DspTuning& in) noexcept {
     out.noiseSuppression =
         clampValue(out.noiseSuppression, kNoiseSuppressionMin, kNoiseSuppressionMax);
 
-    // Bypass and any stage toggle can coexist in the UI; bypass wins at runtime.
+    // Bypass wins over other stage toggles.
     return out;
 }
 
 int aecFilterLengthSamples(const DspTuning& in) noexcept {
     const DspTuning t = sanitize(in);
     const int samples = kSampleRate * t.aecTailMs / 1000;
-    // Kept frame aligned even though AEC3 sizes its own filter: the value is
-    // still what the UI reports back as the echo tail.
+    // Keep frame-aligned for the UI echo-tail value.
     const int frames = (samples + kFrameSize - 1) / kFrameSize;
     return frames * kFrameSize;
 }

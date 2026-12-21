@@ -408,7 +408,7 @@ private fun AboutSection() {
     val versionName = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.2.2"
+        }.getOrNull() ?: "0.2.3"
     }
     SectionCard(title = stringResource(R.string.about_title)) {
         Row(

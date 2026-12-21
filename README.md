@@ -5,11 +5,11 @@ the signal in a native C++ chain at 48 kHz mono with 480 sample frames, and enco
 The chain runs WebRTC HPF and AEC3, RNNoise, a VAD gate and WebRTC AGC2. Users can control AGC
 target, VAD threshold, Opus bitrate, application mode and input routing.
 
-Status: 0.2.3 in progress (version still 0.2.2 until release). Version 0.1.0 had a recorder,
-library and player. Version 0.2.0 moved to WebRTC Audio Processing, a native Oboe and opusfile
-playback engine, a Room library, input routing and offline reprocessing. Version 0.2.1 fixed review
-issues. Version 0.2.2 fixes a microphone gain regression from 0.2.0. Version 0.2.3 fixes the next
-review and security checklist items. See [PROGRESS.md](PROGRESS.md).
+Status: 0.2.3. Version 0.1.0 had a recorder, library and player. Version 0.2.0 moved to WebRTC
+Audio Processing, a native Oboe and opusfile playback engine, a Room library, input routing and
+offline reprocessing. Version 0.2.1 fixed review issues. Version 0.2.2 fixed a microphone gain
+regression. Version 0.2.3 fixed the next review and security checklist items. See
+[PROGRESS.md](PROGRESS.md).
 
 ## Features
 
@@ -45,9 +45,9 @@ cd Sui
 ./gradlew assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/`. CI runs on every push in
+The debug APK is written to `app/build/outputs/apk/debug/`. CI runs on every push in
 `.github/workflows/build.yml` with JDK 21, API 37.1, NDK 27 and three ABIs. It builds a signed
-release APK with `assembleRelease` and uploads `sui-release-apk`.
+release APK, names it `Sui-0.2.3.apk`, and uploads it as the `Sui-0.2.3` artifact.
 
 Native libraries (`oboe`, `opus`, `rnnoise`, `webrtc audio processing`, `ogg`, `opusfile` and
 `sonic`) are fetched at configure time from pinned revisions. See

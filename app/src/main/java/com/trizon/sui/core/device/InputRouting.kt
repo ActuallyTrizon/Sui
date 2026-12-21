@@ -7,27 +7,17 @@ import android.os.Build
 import com.trizon.sui.core.model.InputSource
 
 /**
- * Maps a user-selected [InputSource] to a real capture endpoint.
- *
- * Android exposes capture endpoints through `AudioManager.getDevices`; Oboe then
- * binds the stream to one of them with `setDeviceId`. The route is resolved when
- * a stream is opened rather than cached, because Bluetooth and wired headsets
- * come and go.
- *
- * Every lookup falls back to 0, which is "let the platform choose". A take must
- * never fail because the selected microphone is not plugged in.
+ * Maps an [InputSource] to an `AudioDeviceInfo` id for `setDeviceId`.
+ * Routes are resolved at open time. Missing devices fall back to 0.
  */
 object InputRouting {
 
-    /**
-     * @return `AudioDeviceInfo` id, or 0 for the platform default
-     */
+    /** Returns an `AudioDeviceInfo` id, or 0 for the platform default. */
     fun resolve(context: Context, source: InputSource): Int {
         val inputs = inputs(context)
         if (inputs.isEmpty()) return 0
         return when (source) {
-            // The platform default input is the main bottom mic. Binding it to
-            // one AudioDeviceInfo id can select a low-gain secondary mic.
+            // Bind bottom mic to the platform default to avoid a low-gain mic.
             InputSource.MicBottom -> 0
             InputSource.MicTop -> builtInMic(inputs, preferTop = true)?.id ?: 0
             InputSource.Bluetooth -> bluetooth(inputs)?.id ?: 0
@@ -54,11 +44,7 @@ object InputRouting {
             ?.toList()
             .orEmpty()
 
-    /**
-     * Picks between the built-in microphones. Devices usually report a single
-     * `TYPE_BUILTIN_MIC`, but handsets with two name them ("Bottom", "Top",
-     * "Back"), so the name is the only signal available.
-     */
+    /** Picks a built-in mic by name when a device reports more than one. */
     private fun builtInMic(inputs: List<AudioDeviceInfo>, preferTop: Boolean): AudioDeviceInfo? {
         val mics = inputs.filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
         if (mics.size <= 1) return mics.firstOrNull()
